@@ -6,6 +6,7 @@ import { bookingsApi } from '../api/bookings.api'
 import { getActiveVendors } from '../api/apiSettings.api'
 import { parseForwardingNumbers } from './BookingsPage'
 import { getFullCountryName } from '../utils/countryUtils'
+import { billingShipmentUrl } from '../utils/billingWorkspace'
 import {
   ArrowLeft,
   Package,
@@ -447,6 +448,8 @@ export default function BookingDetailPage() {
     }
   }
 
+  const billingUrl = billingShipmentUrl(booking)
+
   return (
     <div className="animate-fade-in">
       {/* Top Bar */}
@@ -545,6 +548,17 @@ export default function BookingDetailPage() {
             <Edit className="w-3.5 h-3.5" />
             {booking.is_locked ? 'View Full Form (Locked)' : 'Edit Shipment'}
           </Link>
+
+          {billingUrl && (
+            <a
+              href={billingUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-surface hover:bg-surface-alt border border-border text-navy text-[12px] font-bold rounded-xl shadow-xs transition-colors"
+            >
+              <Receipt className="w-3.5 h-3.5" /> Review billing
+            </a>
+          )}
 
           {/* 1. Official Shipping Bill (Ours) (Dollar icon) */}
           <button

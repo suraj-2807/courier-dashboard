@@ -35,6 +35,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import api from '../api/axios'
+import { billingWorkspaceUrl } from '../utils/billingWorkspace'
 
 const navItems = [
   { label: 'Dashboard', path: '/', icon: LayoutDashboard },
@@ -46,6 +47,7 @@ const navItems = [
   { label: 'Products & HSN', path: '/products', icon: Tag },
   { label: 'Rates', path: '/rates', icon: IndianRupee },
   { label: 'Accounting', path: '/accounting', icon: Scale },
+  { label: 'Billing & disputes', path: billingWorkspaceUrl, icon: FileSpreadsheet, external: true },
   { label: 'API Settings', path: '/api-settings', icon: Settings }
 ]
 
@@ -229,13 +231,17 @@ export default function DashboardLayout({ children }) {
         {/* Main Nav */}
         <nav className="flex-1 px-2 space-y-0.5 overflow-y-auto overflow-x-hidden">
           {navItems.map((item) => {
-            const active = isActive(item.path)
+            const active = !item.external && isActive(item.path)
+            const NavigationLink = item.external ? 'a' : NavLink
+            const destination = item.external
+              ? { href: item.path, target: '_blank', rel: 'noopener noreferrer' }
+              : { to: item.path }
             const isRequestNav = item.path === '/booking-requests'
             return (
-              <NavLink
+              <NavigationLink
                 key={item.path}
-                to={item.path}
-                title={sidebarCollapsed ? item.label : undefined}
+                {...destination}
+                title={sidebarCollapsed || item.external ? item.label : undefined}
                 onClick={() => setSidebarOpen(false)}
                 className={`group relative flex items-center rounded-xl text-[13px] font-medium transition-all duration-150
                   ${sidebarCollapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-[9px]'}
@@ -262,7 +268,7 @@ export default function DashboardLayout({ children }) {
                     {pendingCount}
                   </span>
                 )}
-              </NavLink>
+              </NavigationLink>
             )
           })}
         </nav>
