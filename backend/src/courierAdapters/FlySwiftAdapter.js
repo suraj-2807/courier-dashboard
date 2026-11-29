@@ -445,11 +445,15 @@ export default class FlySwiftAdapter extends BaseAdapter {
         const defaultDocType = rawType || 'Aadhaar Number'
         const defaultDocNo = shipmentData.sender_gstin_no || shipmentData.receiver_gstin_no || '123456781234'
 
-        const baseUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || 'https://purple-raccoon-753399.hostingersite.com'
+        const previewOrigin = 'https://purple-raccoon-753399.hostingersite.com'
+        const baseUrl = (process.env.PUBLIC_APP_URL || process.env.APP_URL || previewOrigin).replace(/\/+$/, '')
 
         const resolveUrl = (rawUrl, fallbackFileName) => {
           if (!rawUrl) return `${baseUrl}/uploads/documents/${fallbackFileName}`
-          let u = String(rawUrl).trim()
+          const u = String(rawUrl).trim()
+          if (u.startsWith(`${previewOrigin}/uploads/`)) {
+            return `${baseUrl}${u.slice(previewOrigin.length)}`
+          }
           if (u.startsWith('/')) {
             return `${baseUrl}${u}`
           }
