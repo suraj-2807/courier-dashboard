@@ -6,6 +6,7 @@ import { bookingsApi } from '../api/bookings.api'
 import { getActiveVendors } from '../api/apiSettings.api'
 import { parseForwardingNumbers } from './BookingsPage'
 import { getFullCountryName } from '../utils/countryUtils'
+import { courierAppUrl } from '../utils/courierAppUrl'
 import { billingShipmentUrl } from '../utils/billingWorkspace'
 import {
   ArrowLeft,
@@ -395,9 +396,8 @@ export default function BookingDetailPage() {
     const amountVal = booking.total_amount || booking.shipping_charge
     const amountStr = amountVal ? `₹${parseFloat(amountVal).toLocaleString('en-IN')}` : ''
 
-    const baseOrigin = window.location.origin.includes('localhost') ? 'https://purple-raccoon-753399.hostingersite.com' : window.location.origin
-    const labelUrl = `${baseOrigin}/api/customer/labels-pdf/${awb}`
-    const waybillUrl = `${baseOrigin}/api/customer/waybill-pdf/${awb}`
+    const labelUrl = courierAppUrl(`/api/customer/labels-pdf/${encodeURIComponent(awb)}`)
+    const waybillUrl = courierAppUrl(`/api/customer/waybill-pdf/${encodeURIComponent(awb)}`)
 
     let text = `📦 *Prince Express Shipment Update*\n\n`
     text += `Dear *${customerName}*,\n`
@@ -1523,7 +1523,7 @@ function PersonCard({ title, icon: Icon, person, fallbackName, fallbackCity, fal
             <div className="pt-2 mt-2 border-t border-border/60 flex items-center justify-between">
               <span className="text-[11px] font-bold text-text-tertiary uppercase">KYC Document</span>
               <a
-                href={kycUrl.startsWith('http') ? kycUrl : `https://purple-raccoon-753399.hostingersite.com${kycUrl}`}
+                href={courierAppUrl(kycUrl) || undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-xs text-primary font-bold hover:underline bg-primary/5 px-2 py-1 rounded"
