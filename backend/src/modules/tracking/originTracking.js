@@ -24,8 +24,7 @@ export async function readOriginTracking({ shipmentId, awb }) {
     `SELECT UNIX_TIMESTAMP(s.created_at) AS booked_at,
             COALESCE(UNIX_TIMESTAMP(s.pushed_at),
               (SELECT MAX(UNIX_TIMESTAMP(t.event_time))
-               FROM tracking_events t WHERE t.shipment_id = s.id AND t.status = ?),
-              UNIX_TIMESTAMP(s.last_push_at)) AS dispatched_at
+               FROM tracking_events t WHERE t.shipment_id = s.id AND t.status = ?)) AS dispatched_at
      FROM shipments s
      WHERE ${byId ? 's.id = ?' : '(s.tracking_number = ? OR s.order_id = ?) AND COALESCE(s.is_trashed, 0) = 0'}
      LIMIT 1`,
