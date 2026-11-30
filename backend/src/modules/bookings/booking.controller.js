@@ -1,3 +1,4 @@
+import { BOOKED_STATUS, DISPATCHED_STATUS, readOriginTracking } from '../tracking/originTracking.js'
 import { query, execute, rawQuery } from '../../config/db.js'
 import generateTracking from '../../utils/generateTracking.js'
 import { pushShipmentToVendor } from '../../services/vendorApiPush.service.js'
@@ -2878,6 +2879,17 @@ export const getBookingById = async (req, res) => {
         'SELECT * FROM tracking_events WHERE shipment_id = ? ORDER BY event_time DESC, id DESC',
         [b.id]
       )
+      const origin = await readOriginTracking({ shipmentId: b.id })
+      for (const event of trackingEvents) {
+        const recorded = event.status === BOOKED_STATUS ? origin?.booked
+          : event.status === DISPATCHED_STATUS ? origin?.dispatched : null
+        if (recorded) {
+          event.event_time = recorded.eventTime
+          event.date = recorded.date
+          event.time = recorded.time
+        }
+      }
+      trackingEvents.sort((a, b) => new Date(b.event_time) - new Date(a.event_time))
     } catch { }
 
     // Fetch adjacent active bookings (prev and next by id)

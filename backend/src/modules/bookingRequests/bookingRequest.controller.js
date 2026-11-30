@@ -2,6 +2,30 @@ import { query, execute } from '../../config/db.js'
 import { syncBookingToWP, syncStatusToWP, syncDeleteBookingToWP } from '../../utils/wpSync.js'
 import { syncBookingRequestStatusToRemoteDb, syncBookingRequestToRemoteDb, syncInitialRequestToAwbEntry, cancelBookingRequestInRemoteDb, deleteBookingRequestFromRemoteDb } from '../../services/remoteAwbEntry.service.js'
 
+function parseRequestArray(value) {
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return []
+    }
+  }
+  return Array.isArray(value) ? value : []
+}
+
+function requestInvoiceItems(value, parcels) {
+  const items = parseRequestArray(value)
+  const rows = items.length > 0 ? items : parseRequestArray(parcels).flatMap((parcel, index) =>
+    parseRequestArray(parcel?.items).map(item => ({ ...item, box_no: item?.box_no || parcel.box_no || index + 1 }))
+  )
+  return rows.filter(item => item && typeof item === 'object').map((item, index) => ({
+    ...item,
+    sr_no: item.sr_no || index + 1,
+    description: String(item.description || item.product_name || item.name || '').trim(),
+    quantity: item.quantity ?? item.qty ?? ''
+  }))
+}
+
 /**
  * Generate a 7-digit random AWB number for booking requests.
  * Checks uniqueness in the booking_requests table.
@@ -63,13 +87,18 @@ export const createBookingRequest = async (req, res) => {
       }
     }
 
+    const requestItems = requestInvoiceItems(invoice_items, parcels)
+    if (requestItems.some(item => !item.description || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0)) {
+      return res.status(400).json({ success: false, message: 'Enter a product name and a quantity greater than zero for each invoice item.' })
+    }
+
     const request_awb = await generateRequestAwb()
 
     const resolvedCustomerId = customer_id ? parseInt(customer_id) : null
 
     const docsJson = Array.isArray(documents) && documents.length > 0 ? JSON.stringify(documents) : null
     const parcelsJson = Array.isArray(parcels) && parcels.length > 0 ? JSON.stringify(parcels) : null
-    const invItemsJson = Array.isArray(invoice_items) && invoice_items.length > 0 ? JSON.stringify(invoice_items) : null
+    const invItemsJson = requestItems.length > 0 ? JSON.stringify(requestItems) : null
 
     const insertResult = await execute(
       `INSERT INTO booking_requests (
@@ -77,7 +106,7 @@ export const createBookingRequest = async (req, res) => {
         sender_name, sender_company, sender_email, sender_phone, sender_phone_2,
         sender_address, sender_address_2, sender_city, sender_pincode,
         sender_state, sender_country, sender_gstin_type, sender_gstin_no,
-        receiver_name, receiver_email, receiver_phone, receiver_phone_2,
+        receiver_name, receiver_company, receiver_email, receiver_phone, receiver_phone_2,
         receiver_address, receiver_address_2, receiver_city, receiver_pincode,
         receiver_state, receiver_country, receiver_gstin_type, receiver_gstin_no,
         package_type, weight, \`length\`, breadth, height, no_of_pieces,
@@ -85,7 +114,7 @@ export const createBookingRequest = async (req, res) => {
         order_reference, payment_mode, shipping_charge,
         invoice_type, invoice_currency, hs_code, export_reason, terms_of_trade, invoice_note,
         invoice_items, parcels, documents, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         request_awb,
         resolvedCustomerId,
@@ -99,7 +128,7 @@ export const createBookingRequest = async (req, res) => {
         sender_city || '', sender_pincode || '',
         sender_state || '', sender_country || 'INDIA',
         sender_gstin_type || '', sender_gstin_no || '',
-        receiver_name || '', receiver_email || '',
+        receiver_name || '', receiver_company || '', receiver_email || '',
         receiver_phone || '', receiver_phone_2 || '',
         receiver_address || '', receiver_address_2 || '',
         receiver_city || '', receiver_pincode || '',
@@ -475,6 +504,8 @@ export const getBookingRequestById = async (req, res) => {
         }
       }
     })
+
+    request.invoice_items = requestInvoiceItems(request.invoice_items, request.parcels)
 
     return res.json({ success: true, request })
   } catch (error) {
