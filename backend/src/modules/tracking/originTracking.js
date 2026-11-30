@@ -18,17 +18,22 @@ export function formatOriginTime(epochSeconds) {
   return { date: originDate.format(date), time: originTime.format(date), eventTime: date.toISOString() }
 }
 
-export async function readOriginTracking({ shipmentId, awb }) {
+export async function readOriginTracking({ shipmentId, awb, includeVendorAwb = false }) {
   const byId = shipmentId != null
+  const awbMatch = includeVendorAwb ? 's.tracking_number = ? OR s.order_id = ? OR s.vendor_awb_number = ?'
+    : 's.tracking_number = ? OR s.order_id = ?'
+  const awbParams = includeVendorAwb ? [awb, awb, awb] : [awb, awb]
+  const priority = byId ? '' : 'ORDER BY CASE WHEN s.tracking_number = ? THEN 0 WHEN s.order_id = ? THEN 1 ELSE 2 END, s.id DESC'
   const [row] = await query(
     `SELECT UNIX_TIMESTAMP(s.created_at) AS booked_at,
             COALESCE(UNIX_TIMESTAMP(s.pushed_at),
               (SELECT MAX(UNIX_TIMESTAMP(t.event_time))
                FROM tracking_events t WHERE t.shipment_id = s.id AND t.status = ?)) AS dispatched_at
      FROM shipments s
-     WHERE ${byId ? 's.id = ?' : '(s.tracking_number = ? OR s.order_id = ?) AND COALESCE(s.is_trashed, 0) = 0'}
+     WHERE ${byId ? 's.id = ?' : `(${awbMatch}) AND COALESCE(s.is_trashed, 0) = 0`}
+     ${priority}
      LIMIT 1`,
-    [DISPATCHED_STATUS, ...(byId ? [shipmentId] : [awb, awb])]
+    [DISPATCHED_STATUS, ...(byId ? [shipmentId] : [...awbParams, awb, awb])]
   )
   if (!row) return null
   return {
@@ -48,7 +53,7 @@ export async function recordedTrackingTimes(req, res, next) {
     return next()
   }
 
-  const origin = await readOriginTracking({ awb }).catch(error => {
+  const origin = await readOriginTracking({ awb, includeVendorAwb: !originOnly }).catch(error => {
     console.error('Tracking timestamp lookup failed:', error.message)
     return null
   })
