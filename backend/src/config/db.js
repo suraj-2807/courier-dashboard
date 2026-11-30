@@ -407,6 +407,7 @@ export async function initializeDb() {
       const brColNames = brCols.map(col => (col.Field || col.field).toLowerCase())
 
       const requiredBrCols = [
+        { name: 'receiver_company', type: "VARCHAR(150) DEFAULT ''" },
         { name: 'no_of_pieces', type: "INT DEFAULT 1" },
         { name: 'content_description', type: "TEXT DEFAULT NULL" },
         { name: 'declared_value', type: "DECIMAL(10,2) DEFAULT 0" },

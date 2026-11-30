@@ -557,17 +557,26 @@ export default function BookingRequestsPage() {
                   ? (() => { try { return JSON.parse(selectedRequest.invoice_items) } catch { return null } })()
                   : selectedRequest.invoice_items
                 if (!Array.isArray(items) || items.length === 0) return null
+                const currency = selectedRequest.invoice_currency || 'INR'
+                const total = items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
                 return (
-                  <DetailSection title={`Invoice Items (${items.length})`} icon={FileText}>
+                  <DetailSection title={`Invoice Items (${items.length}) · ${currency}`} icon={FileText}>
+                    <div className="grid grid-cols-2 gap-3 mb-3 text-[12px] sm:grid-cols-4">
+                      <span>Type <strong>{selectedRequest.invoice_type || '—'}</strong></span>
+                      <span>Incoterms <strong>{selectedRequest.terms_of_trade || '—'}</strong></span>
+                      <span className="col-span-2">Reason / note <strong>{selectedRequest.invoice_note || selectedRequest.export_reason || '—'}</strong></span>
+                    </div>
                     <div className="overflow-x-auto border border-border rounded-xl">
                       <table className="w-full text-[12px]">
                         <thead>
                           <tr className="bg-surface-alt border-b border-border">
                             <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">#</th>
                             <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">Box</th>
-                            <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">Description</th>
+                            <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">Product name</th>
                             <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">HS Code</th>
                             <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">Qty</th>
+                            <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">Unit weight</th>
+                            <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">Cost</th>
                             <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">Rate</th>
                             <th className="px-3 py-2 text-left font-bold text-text-tertiary uppercase text-[9px] tracking-[1px]">Amount</th>
                           </tr>
@@ -577,16 +586,19 @@ export default function BookingRequestsPage() {
                             <tr key={i} className="border-b border-border/50 last:border-0">
                               <td className="px-3 py-2 text-text-tertiary">{item.sr_no || i + 1}</td>
                               <td className="px-3 py-2 text-text-secondary">{item.box_no || '—'}</td>
-                              <td className="px-3 py-2 font-semibold text-text-primary max-w-[160px] truncate">{item.description || '—'}</td>
+                              <td className="px-3 py-2 font-semibold text-text-primary min-w-[140px] whitespace-normal">{item.description || '—'}</td>
                               <td className="px-3 py-2 text-text-secondary">{item.hs_code || '—'}</td>
-                              <td className="px-3 py-2 text-text-secondary">{item.quantity || '—'} {item.unit_type || ''}</td>
-                              <td className="px-3 py-2 text-text-secondary">{item.unit_rates || item.rate || '—'}</td>
-                              <td className="px-3 py-2 font-semibold text-text-primary">₹{item.amount || item.cost || '—'}</td>
+                              <td className="px-3 py-2 text-text-secondary">{item.quantity ?? '—'} {item.unit_type || ''}</td>
+                              <td className="px-3 py-2 text-text-secondary">{item.unit_weight ?? '—'}</td>
+                              <td className="px-3 py-2 text-text-secondary">{item.cost ?? '—'}</td>
+                              <td className="px-3 py-2 text-text-secondary">{item.unit_rates ?? item.rate ?? '—'}</td>
+                              <td className="px-3 py-2 font-semibold text-text-primary">{item.amount ?? '—'}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
+                    <p className="mt-2 text-right text-[12px] font-semibold">Total {currency} {total.toFixed(2)}</p>
                   </DetailSection>
                 )
               })()}

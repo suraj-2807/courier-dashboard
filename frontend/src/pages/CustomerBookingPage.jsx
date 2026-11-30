@@ -795,6 +795,26 @@ export default function CustomerBookingPage() {
       }
     }
 
+    const items = invoiceItems
+      .filter(item => item.description.trim() || item.hs_code.trim() || item.quantity !== ''
+        || Number(item.unit_weight) > 0 || item.cost !== '' || item.unit_rates !== '')
+      .map((item, index) => ({
+        ...item,
+        sr_no: index + 1,
+        description: item.description.trim(),
+        unit_weight: String(item.unit_weight ?? '').trim() || '00'
+      }))
+    const needsInvoice = ['parcel', 'box'].includes(form.package_type)
+    if ((needsInvoice && items.length === 0)
+      || items.some(item => !item.description || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0)) {
+      setShowShipmentInvoice(true)
+      toast.error('Enter a product name and a quantity greater than zero for each invoice item.')
+      requestAnimationFrame(() => {
+        invoiceDescRefs.current.find((input, index) => input && (!invoiceItems[index].description.trim() || !(Number(invoiceItems[index].quantity) > 0)))?.focus()
+      })
+      return
+    }
+
     try {
       setSubmitting(true)
       const params = new URLSearchParams(window.location.search)
@@ -885,13 +905,7 @@ export default function CustomerBookingPage() {
         export_reason: form.export_reason || form.invoice_note || 'GIFT',
         terms_of_trade: form.terms_of_trade,
         invoice_note: form.invoice_note || form.export_reason || 'GIFT',
-        invoice_items: invoiceItems
-          .filter(item => item.description || parseFloat(item.quantity) > 0 || parseFloat(item.amount) > 0)
-          .map((item, idx) => ({
-            ...item,
-            description: item.description || (idx === 0 && invoiceItems.length === 1 ? form.content_description : ''),
-            unit_weight: (item.unit_weight !== undefined && item.unit_weight !== null && String(item.unit_weight).trim() !== '') ? String(item.unit_weight).trim() : '00'
-          })),
+        invoice_items: items,
 
         // Documents & Address Book flags (manual saving only)
         documents: attachedDocs,
@@ -1853,12 +1867,13 @@ export default function CustomerBookingPage() {
             onClick={() => setShowShipmentInvoice(!showShipmentInvoice)}
             className="w-full flex items-center justify-between cursor-pointer"
           >
-            <RedBadge title="Create Shipment Invoice" icon={Receipt} />
+            <RedBadge title="Shipment Invoice Details" icon={Receipt} />
             <ChevronDown className={`w-4 h-4 text-navy transition-transform duration-200 ${showShipmentInvoice ? 'rotate-180' : ''}`} />
           </button>
 
           {showShipmentInvoice && (
             <div className="mt-4 animate-slide-down">
+              <p className="mb-3 text-xs text-text-secondary">Enter the product name and quantity for each item in a parcel or box.</p>
               {/* Invoice Meta Row */}
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-4">
                 <CompactField label="Invoice Type">
@@ -1908,117 +1923,120 @@ export default function CustomerBookingPage() {
               </div>
 
               {/* Invoice Items Table */}
-              <div className="border border-border rounded-xl overflow-hidden bg-surface">
-                {/* Table Header */}
-                <div className="bg-navy text-white grid grid-cols-[40px_45px_1fr_95px_70px_65px_80px_70px_80px_85px_45px] text-[10px] font-bold uppercase tracking-wider">
-                  <div className="px-1.5 py-2.5 text-center">SR</div>
-                  <div className="px-1.5 py-2.5 text-center">Box</div>
-                  <div className="px-1.5 py-2.5">Description</div>
-                  <div className="px-1.5 py-2.5 text-center">HS Code</div>
-                  <div className="px-1.5 py-2.5 text-center">Unit</div>
-                  <div className="px-1.5 py-2.5 text-center">Qty</div>
-                  <div className="px-1.5 py-2.5 text-right">Unit Wt</div>
-                  <div className="px-1.5 py-2.5 text-right">Cost</div>
-                  <div className="px-1.5 py-2.5 text-right">Rate</div>
-                  <div className="px-1.5 py-2.5 text-right">Amount</div>
-                  <div className="px-1.5 py-2.5 text-center">×</div>
-                </div>
-
-                {/* Item Rows */}
-                {invoiceItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-[40px_45px_1fr_95px_70px_65px_80px_70px_80px_85px_45px] border-t border-border-light text-[13px] items-center hover:bg-surface-hover transition-colors py-1">
-                    <div className="px-1.5 py-1 text-center text-xs font-bold text-text-tertiary">{item.sr_no}</div>
-                    <div className="px-1">
-                      <select
-                        value={item.box_no}
-                        onChange={e => updateInvoiceItem(idx, 'box_no', e.target.value)}
-                        className="w-full bg-transparent focus:outline-none text-xs text-center font-bold text-navy cursor-pointer"
-                      >
-                        {Array.from({ length: Math.max(1, parseInt(form.no_of_pieces) || 1) }, (_, i) => i + 1).map(boxNum => (
-                          <option key={boxNum} value={String(boxNum)}>
-                            {boxNum}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="px-1">
-                      <input
-                        type="text"
-                        placeholder="Item description"
-                        value={item.description}
-                        ref={el => (invoiceDescRefs.current[idx] = el)}
-                        onChange={e => updateInvoiceItem(idx, 'description', e.target.value)}
-                        className="w-full bg-transparent focus:outline-none text-[13px] text-navy font-medium"
-                      />
-                    </div>
-                    <div className="px-1">
-                      <input type="text" placeholder="" value={item.hs_code} onChange={e => updateInvoiceItem(idx, 'hs_code', e.target.value)}
-                        className="w-full bg-transparent focus:outline-none text-xs text-center text-text-primary" />
-                    </div>
-                    <div className="px-1">
-                      <select value={item.unit_type} onChange={e => updateInvoiceItem(idx, 'unit_type', e.target.value)}
-                        className="w-full bg-transparent focus:outline-none text-xs font-semibold cursor-pointer text-text-primary">
-                        <option value="PCS">PCS</option>
-                        <option value="KGS">KGS</option>
-                        <option value="MTR">MTR</option>
-                        <option value="SET">SET</option>
-                        <option value="BOX">BOX</option>
-                        <option value="PAIR">PAIR</option>
-                      </select>
-                    </div>
-                    <div className="px-1">
-                      <input type="number" placeholder="" value={item.quantity} onChange={e => updateInvoiceItem(idx, 'quantity', e.target.value)}
-                        className="w-full bg-transparent focus:outline-none text-xs text-center font-bold text-navy" />
-                    </div>
-                    <div className="px-1">
-                      <input type="text" placeholder="00" value={item.unit_weight} onChange={e => updateInvoiceItem(idx, 'unit_weight', e.target.value)}
-                        className="w-full bg-transparent focus:outline-none text-xs text-right text-text-primary" />
-                    </div>
-                    <div className="px-1">
-                      <input type="number" step="0.01" placeholder="" value={item.cost} onChange={e => updateInvoiceItem(idx, 'cost', e.target.value)}
-                        className="w-full bg-transparent focus:outline-none text-xs text-right text-text-primary" />
-                    </div>
-                    <div className="px-1">
-                      <input
-                        type="number"
-                        step="0.01"
-                        placeholder=""
-                        value={item.unit_rates}
-                        onChange={e => updateInvoiceItem(idx, 'unit_rates', e.target.value)}
-                        className="w-full bg-transparent focus:outline-none text-xs text-right text-text-primary"
-                        onKeyDown={e => {
-                          if (e.key === 'Tab' && !e.shiftKey && idx === invoiceItems.length - 1) {
-                            e.preventDefault()
-                            addInvoiceItem()
-                            setTimeout(() => {
-                              const newRef = invoiceDescRefs.current[idx + 1]
-                              if (newRef) newRef.focus()
-                            }, 50)
-                          }
-                        }}
-                      />
-                    </div>
-                    <div className="px-1">
-                      <input type="number" step="0.01" placeholder="" readOnly tabIndex={-1} value={item.amount}
-                        className="w-full bg-transparent focus:outline-none text-xs text-right font-extrabold text-primary cursor-default" />
-                    </div>
-                    <div className="px-1 text-center">
-                      <button type="button" onClick={() => removeInvoiceItem(idx)}
-                        className="text-danger/70 hover:text-danger transition-colors cursor-pointer p-1" title="Remove">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+              <div className="border border-border rounded-xl overflow-x-auto bg-surface">
+                <div className="min-w-[800px]">
+                  {/* Table Header */}
+                  <div className="bg-navy text-white grid grid-cols-[40px_45px_1fr_95px_70px_65px_80px_70px_80px_85px_45px] text-[10px] font-bold uppercase tracking-wider">
+                    <div className="px-1.5 py-2.5 text-center">SR</div>
+                    <div className="px-1.5 py-2.5 text-center">Box</div>
+                    <div className="px-1.5 py-2.5">Product name</div>
+                    <div className="px-1.5 py-2.5 text-center">HS Code</div>
+                    <div className="px-1.5 py-2.5 text-center">Unit</div>
+                    <div className="px-1.5 py-2.5 text-center">Qty</div>
+                    <div className="px-1.5 py-2.5 text-right">Unit Wt</div>
+                    <div className="px-1.5 py-2.5 text-right">Cost</div>
+                    <div className="px-1.5 py-2.5 text-right">Rate</div>
+                    <div className="px-1.5 py-2.5 text-right">Amount</div>
+                    <div className="px-1.5 py-2.5 text-center">×</div>
                   </div>
-                ))}
 
-                {/* Totals Row */}
-                <div className="grid grid-cols-[40px_45px_1fr_95px_70px_65px_80px_70px_80px_85px_45px] border-t-2 border-border bg-surface-alt text-[11px] font-extrabold items-center py-2">
-                  <div className="col-span-5"></div>
-                  <div className="px-1.5 py-1 text-right text-navy uppercase tracking-wider">Total Wt</div>
-                  <div className="px-1.5 py-1 text-right text-navy">{invoiceTotalWeight.toFixed(2)}</div>
-                  <div className="col-span-2 px-1.5 py-1 text-right text-navy uppercase tracking-wider">Total Amount</div>
-                  <div className="px-1.5 py-1 text-right text-primary text-xs font-bold">{invoiceTotalAmount.toFixed(2)}</div>
-                  <div></div>
+                  {/* Item Rows */}
+                  {invoiceItems.map((item, idx) => (
+                    <div key={idx} className="grid grid-cols-[40px_45px_1fr_95px_70px_65px_80px_70px_80px_85px_45px] border-t border-border-light text-[13px] items-center hover:bg-surface-hover transition-colors py-1">
+                      <div className="px-1.5 py-1 text-center text-xs font-bold text-text-tertiary">{item.sr_no}</div>
+                      <div className="px-1">
+                        <select
+                          value={item.box_no}
+                          onChange={e => updateInvoiceItem(idx, 'box_no', e.target.value)}
+                          className="w-full bg-transparent focus:outline-none text-xs text-center font-bold text-navy cursor-pointer"
+                        >
+                          {Array.from({ length: Math.max(1, parseInt(form.no_of_pieces) || 1) }, (_, i) => i + 1).map(boxNum => (
+                            <option key={boxNum} value={String(boxNum)}>
+                              {boxNum}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="px-1">
+                        <input
+                          type="text"
+                          placeholder="Product name"
+                          aria-label={`Product name for item ${idx + 1}`}
+                          value={item.description}
+                          ref={el => (invoiceDescRefs.current[idx] = el)}
+                          onChange={e => updateInvoiceItem(idx, 'description', e.target.value)}
+                          className="w-full bg-transparent focus:outline-none text-[13px] text-navy font-medium"
+                        />
+                      </div>
+                      <div className="px-1">
+                        <input type="text" placeholder="" value={item.hs_code} onChange={e => updateInvoiceItem(idx, 'hs_code', e.target.value)}
+                          className="w-full bg-transparent focus:outline-none text-xs text-center text-text-primary" />
+                      </div>
+                      <div className="px-1">
+                        <select value={item.unit_type} onChange={e => updateInvoiceItem(idx, 'unit_type', e.target.value)}
+                          className="w-full bg-transparent focus:outline-none text-xs font-semibold cursor-pointer text-text-primary">
+                          <option value="PCS">PCS</option>
+                          <option value="KGS">KGS</option>
+                          <option value="MTR">MTR</option>
+                          <option value="SET">SET</option>
+                          <option value="BOX">BOX</option>
+                          <option value="PAIR">PAIR</option>
+                        </select>
+                      </div>
+                      <div className="px-1">
+                        <input type="number" min="0" step="any" aria-label={`Quantity for item ${idx + 1}`} value={item.quantity} onChange={e => updateInvoiceItem(idx, 'quantity', e.target.value)}
+                          className="w-full bg-transparent focus:outline-none text-xs text-center font-bold text-navy" />
+                      </div>
+                      <div className="px-1">
+                        <input type="text" placeholder="00" value={item.unit_weight} onChange={e => updateInvoiceItem(idx, 'unit_weight', e.target.value)}
+                          className="w-full bg-transparent focus:outline-none text-xs text-right text-text-primary" />
+                      </div>
+                      <div className="px-1">
+                        <input type="number" step="0.01" placeholder="" value={item.cost} onChange={e => updateInvoiceItem(idx, 'cost', e.target.value)}
+                          className="w-full bg-transparent focus:outline-none text-xs text-right text-text-primary" />
+                      </div>
+                      <div className="px-1">
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder=""
+                          value={item.unit_rates}
+                          onChange={e => updateInvoiceItem(idx, 'unit_rates', e.target.value)}
+                          className="w-full bg-transparent focus:outline-none text-xs text-right text-text-primary"
+                          onKeyDown={e => {
+                            if (e.key === 'Tab' && !e.shiftKey && idx === invoiceItems.length - 1) {
+                              e.preventDefault()
+                              addInvoiceItem()
+                              setTimeout(() => {
+                                const newRef = invoiceDescRefs.current[idx + 1]
+                                if (newRef) newRef.focus()
+                              }, 50)
+                            }
+                          }}
+                        />
+                      </div>
+                      <div className="px-1">
+                        <input type="number" step="0.01" placeholder="" readOnly tabIndex={-1} value={item.amount}
+                          className="w-full bg-transparent focus:outline-none text-xs text-right font-extrabold text-primary cursor-default" />
+                      </div>
+                      <div className="px-1 text-center">
+                        <button type="button" onClick={() => removeInvoiceItem(idx)}
+                          className="text-danger/70 hover:text-danger transition-colors cursor-pointer p-1" title="Remove">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Totals Row */}
+                  <div className="grid grid-cols-[40px_45px_1fr_95px_70px_65px_80px_70px_80px_85px_45px] border-t-2 border-border bg-surface-alt text-[11px] font-extrabold items-center py-2">
+                    <div className="col-span-5"></div>
+                    <div className="px-1.5 py-1 text-right text-navy uppercase tracking-wider">Total Wt</div>
+                    <div className="px-1.5 py-1 text-right text-navy">{invoiceTotalWeight.toFixed(2)}</div>
+                    <div className="col-span-2 px-1.5 py-1 text-right text-navy uppercase tracking-wider">Total Amount</div>
+                    <div className="px-1.5 py-1 text-right text-primary text-xs font-bold">{invoiceTotalAmount.toFixed(2)}</div>
+                    <div></div>
+                  </div>
                 </div>
               </div>
 

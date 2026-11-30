@@ -1106,7 +1106,7 @@ export default function BookingDetailPage() {
                           {event.status}
                         </p>
                         <span className="text-[10px] text-text-tertiary whitespace-nowrap font-medium">
-                          {formatDateTime(event.event_time)}
+                          {event.date && event.time ? `${event.date} · ${event.time}` : formatDateTime(event.event_time)}
                         </span>
                       </div>
                       <p className="text-[11px] text-text-secondary mt-0.5 leading-relaxed">{event.description}</p>
