@@ -335,7 +335,7 @@ export default class PacificAdapter extends BaseAdapter {
       Currency: this._truncate(shipmentData.invoice_currency || 'INR', 3),
       ShipmentValue: String(declaredValue > 0 ? declaredValue.toFixed(0) : '100'),
       CODAmount: shipmentData.payment_mode === 'cod' ? parseFloat(shipmentData.cod_amount || shipmentData.total_amount || 0).toFixed(2) : '0.00',
-      CSBType: this._truncate(shipmentData.csb_type || 'COMMERCIAL', 15),
+      CSBType: 'CSB 4',
       TermofInvoice: this._truncate(shipmentData.terms_of_trade || 'CIF', 3),
       InvoiceNo: this._truncate(shipmentData.invoice_no || shipmentData.order_id || shipmentData.tracking_number || '', 15),
       InvoiceDate: this._formatDateDDMMYYYY(invoiceDateStr),
