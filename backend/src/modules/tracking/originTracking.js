@@ -1,4 +1,5 @@
 import { query } from '../../config/db.js'
+import { newestTrackingEventFirst } from './trackingEventTime.js'
 
 export const BOOKED_STATUS = 'Shipment Booked & Order Created'
 export const DISPATCHED_STATUS = 'Shipment Manifested & Dispatched from Origin Hub'
@@ -42,9 +43,6 @@ export async function readOriginTracking({ shipmentId, awb, includeVendorAwb = f
   }
 }
 
-const dateForSort = value => String(value || '').replace(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})$/, '$3-$2-$1')
-const trackingSortTime = event => Date.parse(`${dateForSort(event.date || event.rawDate)} ${event.time || event.rawTime || '00:00'}`) || 0
-
 export async function recordedTrackingTimes(req, res, next) {
   const awb = typeof req.query.awb === 'string' ? req.query.awb.trim() : ''
   const originOnly = req.query.origin_only === '1'
@@ -75,7 +73,7 @@ export async function recordedTrackingTimes(req, res, next) {
           ? [{ ...event, ...timestamp, rawDate: timestamp.date, rawTime: timestamp.time }]
           : []
       })
-      events.sort((a, b) => trackingSortTime(b) - trackingSortTime(a))
+      events.sort(newestTrackingEventFirst)
       return json({ ...body, tracking: { ...tracking, events } })
     }
     return json(body)
