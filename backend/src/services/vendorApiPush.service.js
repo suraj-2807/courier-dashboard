@@ -13,8 +13,9 @@ import { query, execute } from '../config/db.js'
 async function checkPacificRecovery(config, shipmentData) {
   try {
     const creds = parseCredentials(config.auth_credentials)
-    const userId = creds.user_id || creds.username || creds.UserID || 'P0503'
-    const password = creds.password || creds.Password || 'P0503@7199'
+    const userId = creds.user_id || creds.username || creds.UserID || process.env.PACIFIC_LEGACY_USER_ID
+    const password = creds.password || creds.Password || process.env.PACIFIC_LEGACY_PASSWORD
+    if (!userId || !password) return null
     let trackingUrl = config.tracking_api_url || 'https://eship.pacificexp.net/api/v1/Tracking/Tracking'
     if (trackingUrl && !trackingUrl.startsWith('http://') && !trackingUrl.startsWith('https://')) {
       trackingUrl = `https://${trackingUrl}`

@@ -6,7 +6,7 @@ dotenv.config()
 let remotePool = null
 
 /**
- * Get or initialize the MySQL connection pool to the remote Hostinger database (u364134727_nwNLR).
+ * Get or initialize the MySQL connection pool to the remote Hostinger database.
  */
 function getRemotePool() {
   if (!remotePool) {
@@ -15,11 +15,15 @@ function getRemotePool() {
       return null
     }
 
-    const host = process.env.REMOTE_DB_HOST || 'srv1874.hstgr.io'
+    const host = process.env.REMOTE_DB_HOST
     const port = parseInt(process.env.REMOTE_DB_PORT) || 3306
-    const user = process.env.REMOTE_DB_USER || 'u364134727_wH76a'
-    const password = process.env.REMOTE_DB_PASSWORD || 'OjM8oc93hH'
-    const database = process.env.REMOTE_DB_NAME || 'u364134727_nwNLR'
+    const user = process.env.REMOTE_DB_USER
+    const password = process.env.REMOTE_DB_PASSWORD
+    const database = process.env.REMOTE_DB_NAME
+
+    if (!host || !user || !password || !database) {
+      throw new Error('Set REMOTE_DB_HOST, REMOTE_DB_USER, REMOTE_DB_PASSWORD and REMOTE_DB_NAME to connect to the WordPress database')
+    }
 
     remotePool = mysql.createPool({
       host,
@@ -54,7 +58,7 @@ export async function queryRemote(sql, params = []) {
 }
 
 /**
- * Insert or update a customer directly in the remote Hostinger database (tbl_customers).
+ * Insert or update a customer directly in the remote Hostinger database.
  */
 export async function syncCustomerToRemoteDb(customerData) {
   const pool = getRemotePool()

@@ -142,19 +142,42 @@ const VENDOR_PRESETS = [
       auth_url: 'https://online.acxintl.in/docket_api/get_token',
       auth_token_path: 'data.token',
       shipment_api_url: 'https://online.acxintl.in/docket_api/create_docket',
-      tracking_api_url: 'https://online.acxintl.in/api/tracking_api/get_tracking_data?api_company_id=60&customer_code=A0967&tracking_no={tracking_no}',
+      tracking_api_url: 'https://online.acxintl.in/api/tracking_api/get_tracking_data',
       shipment_api_method: 'POST',
-      username: 'PRINCEINTERNATIONALCOURIER@GMAIL.COM',
-      user_id: 'PRINCEINTERNATIONALCOURIER@GMAIL.COM',
-      password: 'PRINCE@1234',
       company_code: '60',
-      customer_code: 'A0967',
-      customer_id: '879',
       response_tracking_path: 'data.tracking_number',
       response_success_path: 'success',
       response_success_value: 'true',
       environment: 'production',
       is_active: true
+    }
+  },
+  {
+    id: 'vayu',
+    name: 'Vayu',
+    badge: 'ITDServices Platform',
+    color: '#0f766e',
+    values: {
+      ...EMPTY_FORM,
+      name: 'Vayu',
+      vendor_code: 'vayu',
+      auth_url: 'https://online.vayuexpress.uk/docket_api/get_token',
+      shipment_api_url: 'https://online.vayuexpress.uk/docket_api/create_docket',
+      tracking_api_url: 'https://admin.vayuexpress.uk/api/tracking_api/get_tracking_data',
+      company_code: '8',
+      response_tracking_path: 'data.tracking_number',
+      response_success_path: 'success',
+      response_success_value: 'true',
+      is_active: false,
+      available_services: [
+        'ACX CHINA', 'ACX DUBAI SELF', 'ACX EX MUM', 'ACX EX MUM DDP', 'ACX FEDEX SELF',
+        'ACX SELF MIDDLE EAST', 'ACX USA DDP', 'ACX_SEA', 'CAN_ECO_DDP', 'CAN_ECO_NON DDP',
+        'CAN_SELF_DDP', 'CAN_SELF_NON DDP', 'DTDC UK', 'EUROPE SELF', 'EX MUM AW', 'NZ EXP',
+        'NZ_ECONOMY', 'REST MALAYSIA', 'SELF AUSTRALIA ECONOMY', 'SELF AUSTRALIA EXPRESS',
+        'SELF MALAYSIA', 'SELF SINGAPORE', 'UK AIR INDIA', 'UK DELHI', 'UK DPD BELOW 5 KG',
+        'UK DPD SINGLE PC ABOVE 5', 'UK EXPRESS', 'UK OTHERS', 'UK_ECONOMY',
+        'UPS DDP ABOVE 11', 'USA UNITED'
+      ].map(code => ({ code, label: code }))
     }
   },
   {
@@ -169,14 +192,9 @@ const VENDOR_PRESETS = [
       auth_url: 'https://sairajinternational.online/docket_api/get_token',
       auth_token_path: 'data.token',
       shipment_api_url: 'https://sairajinternational.online/docket_api/create_docket',
-      tracking_api_url: 'http://admin.sairajinternational.online/api/tracking_api/get_tracking_data?api_company_id=144&customer_code=1447&tracking_no={tracking_no}',
+      tracking_api_url: 'http://admin.sairajinternational.online/api/tracking_api/get_tracking_data',
       shipment_api_method: 'POST',
-      username: 'sai.surat2022@gmail.com',
-      user_id: 'sai.surat2022@gmail.com',
-      password: '224433556688',
       company_code: '144',
-      customer_code: '1447',
-      customer_id: '72',
       response_tracking_path: 'data.tracking_number',
       response_success_path: 'success',
       response_success_value: 'true',
@@ -196,10 +214,9 @@ const VENDOR_PRESETS = [
       auth_url: 'https://flyswift.net/docket_api/get_token',
       auth_token_path: 'data.token',
       shipment_api_url: 'https://flyswift.net/docket_api/create_docket',
-      tracking_api_url: 'http://admin.flyswift.net/api/tracking_api/get_tracking_data?api_company_id=1614&customer_code=1032&tracking_no={tracking_no}',
+      tracking_api_url: 'http://admin.flyswift.net/api/tracking_api/get_tracking_data',
       shipment_api_method: 'POST',
       company_code: '1614',
-      customer_code: '1032',
       response_tracking_path: 'data.tracking_number',
       response_success_path: 'success',
       response_success_value: 'true',
@@ -219,14 +236,9 @@ const VENDOR_PRESETS = [
       auth_url: 'https://online.imperial-india.net/docket_api/get_token',
       auth_token_path: 'data.token',
       shipment_api_url: 'https://online.imperial-india.net/docket_api/create_docket',
-      tracking_api_url: 'https://admin.imperial-india.net/api/tracking_api/get_tracking_data?api_company_id=27&customer_code=P007&tracking_no={tracking_no}',
+      tracking_api_url: 'https://admin.imperial-india.net/api/tracking_api/get_tracking_data',
       shipment_api_method: 'POST',
-      username: 'PRINCEINTERNATIONALCOURIER@GMAIL.COM',
-      user_id: 'PRINCEINTERNATIONALCOURIER@GMAIL.COM',
-      password: '9898787199',
       company_code: '27',
-      customer_code: 'P007',
-      customer_id: '66',
       response_tracking_path: 'data.tracking_number',
       response_success_path: 'success',
       response_success_value: 'true',
@@ -246,10 +258,9 @@ const VENDOR_PRESETS = [
       auth_url: 'https://bhabani.itdservices.in/docket_api/get_token',
       auth_token_path: 'data.token',
       shipment_api_url: 'https://bhabani.itdservices.in/docket_api/create_docket',
-      tracking_api_url: 'https://bhabani.itdservices.in/api/tracking_api/get_tracking_data?api_company_id=913&customer_code=T001&tracking_no={tracking_no}',
+      tracking_api_url: 'https://bhabani.itdservices.in/api/tracking_api/get_tracking_data',
       shipment_api_method: 'POST',
       company_code: '913',
-      customer_code: 'T001',
       response_tracking_path: 'data.tracking_number',
       response_success_path: 'success',
       response_success_value: 'true',
@@ -270,8 +281,6 @@ const VENDOR_PRESETS = [
       shipment_api_url: 'https://eship.pacificexp.net/api/v1/Docket/CreateDocket',
       tracking_api_url: 'https://eship.pacificexp.net/api/v1/Tracking/Tracking',
       shipment_api_method: 'POST',
-      user_id: 'P0503',
-      password: 'P0503@7199',
       response_tracking_path: 'Response.AWBNo',
       response_success_path: 'Response.ErrorCode',
       response_success_value: '0',
@@ -346,6 +355,7 @@ export default function ApiSettingsPage() {
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
+  const requiresVendorCredentials = !editingId && (form.is_active || form.vendor_code !== 'vayu')
   const [showPassword, setShowPassword] = useState(false)
   const [testingId, setTestingId] = useState(null)
   const [testResult, setTestResult] = useState(null)
@@ -1580,7 +1590,7 @@ export default function ApiSettingsPage() {
                         <Zap style={{ width: '13px', height: '13px', color: '#eab308' }} />
                         Quick Presets (1-Click Auto Fill)
                       </span>
-                      <span style={{ fontSize: '10px', color: 'var(--color-text-tertiary)' }}>Click to autofill all endpoints & credentials</span>
+                      <span style={{ fontSize: '10px', color: 'var(--color-text-tertiary)' }}>Click to autofill vendor settings</span>
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                       {VENDOR_PRESETS.map((preset) => (
@@ -1590,6 +1600,11 @@ export default function ApiSettingsPage() {
                           onClick={() => {
                             setForm(prev => ({
                               ...prev,
+                              user_id: '',
+                              username: '',
+                              password: '',
+                              customer_code: '',
+                              customer_id: '',
                               ...preset.values
                             }))
                             toast.success(`Loaded ${preset.name} preset!`)
@@ -1743,9 +1758,9 @@ export default function ApiSettingsPage() {
                     {/* Credentials */}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                       <div>
-                        <label style={labelStyle}>Username / User ID {!editingId && '*'}</label>
+                        <label style={labelStyle}>Username / User ID {requiresVendorCredentials && '*'}</label>
                         <input
-                          required={!editingId}
+                          required={requiresVendorCredentials}
                           value={form.user_id || form.username}
                           onChange={(e) => setForm({ ...form, user_id: e.target.value, username: e.target.value })}
                           placeholder={editingId ? 'Leave blank to keep current' : 'API Username'}
@@ -1753,10 +1768,10 @@ export default function ApiSettingsPage() {
                         />
                       </div>
                       <div>
-                        <label style={labelStyle}>Password {!editingId && '*'}</label>
+                        <label style={labelStyle}>Password {requiresVendorCredentials && '*'}</label>
                         <div style={{ position: 'relative' }}>
                           <input
-                            required={!editingId}
+                            required={requiresVendorCredentials}
                             type={showPassword ? 'text' : 'password'}
                             value={form.password}
                             onChange={(e) => setForm({ ...form, password: e.target.value })}
@@ -1795,6 +1810,12 @@ export default function ApiSettingsPage() {
                         />
                       </div>
                     </div>
+                    {form.vendor_code === 'vayu' && (
+                      <p style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>
+                        Enter your Vayu account email and password for booking, and its customer code for tracking.
+                        Save the configuration, test the connection, then activate it from the vendor list.
+                      </p>
+                    )}
                   </div>
 
                   {/* ── Section: Shipment API ── */}
