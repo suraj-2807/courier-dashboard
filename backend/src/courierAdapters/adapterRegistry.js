@@ -16,6 +16,7 @@ import PaceAdapter from './PaceAdapter.js'
  */
 const ADAPTERS = {
   'flyswift': FlySwiftAdapter,
+  'vayu': FlySwiftAdapter,
   'trackmate': FlySwiftAdapter,   // Alias — same vendor engine, different branding
   'acx': FlySwiftAdapter,         // ACX International Courier
   'acxintl': FlySwiftAdapter,     // ACX International Courier alias

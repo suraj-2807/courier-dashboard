@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise'
 import dotenv from 'dotenv'
 import { parseCredentials } from '../courierAdapters/PacificAdapter.js'
+import { isVayuVendor } from '../courierAdapters/vayuTracking.js'
 
 dotenv.config()
 
@@ -17,11 +18,15 @@ function getRemotePool() {
       return null
     }
 
-    const host = process.env.REMOTE_DB_HOST || 'srv1874.hstgr.io'
+    const host = process.env.REMOTE_DB_HOST
     const port = parseInt(process.env.REMOTE_DB_PORT) || 3306
-    const user = process.env.REMOTE_DB_USER || 'u364134727_wH76a'
-    const password = process.env.REMOTE_DB_PASSWORD || 'OjM8oc93hH'
-    const database = process.env.REMOTE_DB_NAME || 'u364134727_nwNLR'
+    const user = process.env.REMOTE_DB_USER
+    const password = process.env.REMOTE_DB_PASSWORD
+    const database = process.env.REMOTE_DB_NAME
+
+    if (!host || !user || !password || !database) {
+      throw new Error('Set REMOTE_DB_HOST, REMOTE_DB_USER, REMOTE_DB_PASSWORD and REMOTE_DB_NAME to connect to the WordPress database')
+    }
 
     remotePool = mysql.createPool({
       host,
@@ -172,6 +177,20 @@ export function resolveVendorDetails(vendorCode, vendorName, serviceCode = null,
     }
   }
 
+  if (isVayuVendor({ name }, code)) {
+    creds = parseCredentials(authCredentials)
+    return {
+      vendCode: 'VAYU',
+      vendName: 'VAYU EXPRESS',
+      service: svcInt > 0 ? svcInt : 0,
+      autotrack: 1,
+      accode: getCred('customer_code', 'accode', 'acc_code'),
+      tuser: '',
+      tpass: '',
+      apikey: getCred('api_company_id', 'company_code', 'company_id') || '8'
+    }
+  }
+
   // 1. Pacific Courier / Pace
   if (
     code === 'pc' || code.includes('pacific') || code.includes('pacifc') ||
@@ -185,9 +204,9 @@ export function resolveVendorDetails(vendorCode, vendorName, serviceCode = null,
       vendName: isPace ? 'PACE GROUP' : 'PACIFIC',
       service: svcInt > 0 ? svcInt : (isPace ? 1008 : 1007),
       autotrack: 1,
-      accode: getCred('accode', 'customer_code', 'acc_code', 'userId', 'UserID') || 'P0503',
-      tuser: getCred('tuser', 'username', 'user', 'UserID', 'userId') || 'P0503',
-      tpass: getCred('tpass', 'password', 'Password') || 'P0503@7199',
+      accode: getCred('accode', 'customer_code', 'acc_code', 'userId', 'UserID') || process.env.PACIFIC_LEGACY_USER_ID || '',
+      tuser: getCred('tuser', 'username', 'user', 'UserID', 'userId') || process.env.PACIFIC_LEGACY_USER_ID || '',
+      tpass: getCred('tpass', 'password', 'Password') || process.env.PACIFIC_LEGACY_PASSWORD || '',
       apikey: getCred('apikey', 'api_key', 'apiKey') || ''
     }
   }
@@ -257,7 +276,7 @@ export function resolveVendorDetails(vendorCode, vendorName, serviceCode = null,
       service: svcInt > 0 ? svcInt : 1022,
       autotrack: 1,
       accode: getCred('accode', 'customer_code', 'acc_code') || 'T001',
-      tuser: getCred('tuser', 'username', 'email') || 'sai.surat2022@gmail.com',
+      tuser: getCred('tuser', 'username', 'email') || process.env.SAIRAJ_LEGACY_USERNAME || '',
       tpass: getCred('tpass', 'password') || '',
       apikey: getCred('apikey', 'api_key', 'company_id') || '144'
     }
@@ -291,7 +310,7 @@ export function resolveVendorDetails(vendorCode, vendorName, serviceCode = null,
       service: svcInt > 0 ? svcInt : 1023,
       autotrack: 1,
       accode: getCred('accode', 'customer_code', 'acc_code', 'customer_id') || 'P007',
-      tuser: getCred('tuser', 'username', 'email') || 'PRINCEINTERNATIONALCOURIER@GMAIL.COM',
+      tuser: getCred('tuser', 'username', 'email') || process.env.IMPERIAL_LEGACY_USERNAME || '',
       tpass: getCred('tpass', 'password') || '',
       apikey: getCred('apikey', 'api_key', 'company_id') || '27'
     }
@@ -450,7 +469,9 @@ export async function syncToRemoteAwbEntry(shipment, vendorResult = {}) {
 
     const vendorAwb = shipment.vendor_awb_number || vendorResult.awbNumber || ''
     const vendorAwb2 = shipment.vendor_awb_number_2 || shipment.forwarding_no || vendorResult.vendorAwb2 || vendorResult.forwardingNo || vendorResult.forwarding_no || ''
-    const reportingCode = integrationCode.toLowerCase() === 'pace' ? 'pace' : vendorCode
+    const reportingCode = ['pace', 'vayu'].includes(integrationCode.toLowerCase())
+      ? integrationCode.toLowerCase()
+      : vendorCode
     const vendorDetails = resolveVendorDetails(reportingCode, vendorName, serviceCode, authCredentials)
     const productCode = shipment.product_code || 'SPX'
 
@@ -983,7 +1004,7 @@ export async function autoSyncParcelHistoryEntries(pool, shipment, awbNo, sender
 }
 
 /**
- * Direct sync of booking request status update to remote Hostinger database (booking_requests table).
+ * Direct sync of booking request status update to remote Hostinger database.
  * Ensures customer portal immediately reflects 'confirmed'/'processing'/'rejected' status & tracking number.
  */
 export async function syncBookingRequestStatusToRemoteDb({ requestAwb, requestId, status, shipmentId, trackingNumber, adminNotes, shippingCharge, totalAmount }) {
@@ -1071,7 +1092,7 @@ export async function syncBookingRequestStatusToRemoteDb({ requestAwb, requestId
 }
 
 /**
- * Direct sync of a new booking request to the remote Hostinger database (booking_requests table).
+ * Direct sync of a new booking request to the remote Hostinger database.
  * Guarantees that requests submitted by customers appear immediately in the customer portal.
  */
 export async function syncBookingRequestToRemoteDb(reqData) {
@@ -1310,7 +1331,7 @@ export async function deleteBookingRequestFromRemoteDb(requestAwb) {
 }
 
 /**
- * Permanently delete shipments from the remote Hostinger database (AWBENTRY, parcel_history, booking_requests, request_updates, shipments).
+ * Permanently delete shipments from the remote Hostinger database.
  *
  * @param {Array<Object|string|number>} shipments - List of shipment objects or tracking numbers/IDs
  */

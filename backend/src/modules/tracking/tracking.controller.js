@@ -1,4 +1,5 @@
 import { getPaceTrackingSettings, isPaceVendor } from '../../courierAdapters/PaceAdapter.js'
+import { isVayuVendor, vayuTrackingUrl } from '../../courierAdapters/vayuTracking.js'
 import { query } from '../../config/db.js'
 import { decrypt } from '../../utils/encryption.js'
 import { newestTrackingEventFirst } from './trackingEventTime.js'
@@ -67,8 +68,9 @@ async function trackPacific(awb, config) {
   const vendorName = pace ? 'Pace Group International' : 'Pacific Express'
   const vendorCode = pace ? 'pace' : 'pacific'
   const creds = parseCredentials(config.auth_credentials)
-  const userId = pace?.userId || creds.user_id || creds.username || creds.UserID || 'P0503'
-  const password = pace?.password || creds.password || creds.Password || 'P0503@7199'
+  const userId = pace?.userId || creds.user_id || creds.username || creds.UserID || process.env.PACIFIC_LEGACY_USER_ID
+  const password = pace?.password || creds.password || creds.Password || process.env.PACIFIC_LEGACY_PASSWORD
+  if (!userId || !password) throw new Error('Pacific tracking credentials are missing')
 
   let trackingUrl = pace?.trackingUrl || config.tracking_api_url || 'https://eship.pacificexp.net/api/v1/Tracking/Tracking'
   if (trackingUrl && !trackingUrl.startsWith('http://') && !trackingUrl.startsWith('https://')) {
@@ -245,9 +247,11 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
   const vendorDisplayName = config?.name || (code.includes('sairaj') ? 'Sairaj International' : (code.includes('acx') ? 'ACX International' : (code.includes('imperial') ? 'Imperial India' : defaultVendorName))) || 'Courier Partner'
   const cleanAwb = String(awb).trim()
 
-  // Construct or refine tracking URL
+  const isVayu = isVayuVendor(config)
   let trackingUrl
-  if (config?.tracking_api_url && config.tracking_api_url.trim() !== '') {
+  if (isVayu) {
+    trackingUrl = vayuTrackingUrl(cleanAwb, config, creds)
+  } else if (config?.tracking_api_url && config.tracking_api_url.trim() !== '') {
     let configuredUrl = config.tracking_api_url.trim()
     if (!configuredUrl.startsWith('http://') && !configuredUrl.startsWith('https://')) {
       configuredUrl = host.includes('sairaj') ? `http://${configuredUrl}` : `https://${configuredUrl}`
@@ -301,7 +305,8 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
   const startTime = Date.now()
   const response = await fetch(trackingUrl, {
     method: 'GET',
-    headers: { 'Content-Type': 'application/json' }
+    headers: { 'Content-Type': 'application/json' },
+    ...(isVayu && { redirect: 'error', signal: AbortSignal.timeout(5000) })
   })
 
   const latencyMs = Date.now() - startTime
@@ -312,19 +317,24 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
 
   let rawText = await response.text()
   rawText = rawText.trim()
-  if (rawText.startsWith('"') && rawText.endsWith('"')) {
+  if (!isVayu && rawText.startsWith('"') && rawText.endsWith('"')) {
     rawText = rawText.slice(1, -1)
   }
 
   let data = {}
   try {
     data = JSON.parse(rawText)
+    if (isVayu && typeof data === 'string') data = JSON.parse(data)
   } catch (e) {
     throw new Error(`${vendorDisplayName} tracking returned invalid JSON response`)
   }
 
   if (Array.isArray(data)) {
     data = data[0] || {}
+  }
+
+  if (isVayu && (!data || data.success === false || data.data?.success === false)) {
+    throw new Error('Vayu returned no tracking data')
   }
 
   // Handle explicit error responses from ITD Services (e.g. [{"errors":true,"tracking_no":"Customer not found"}])
@@ -358,9 +368,9 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
     let evDate = ''
     let evTime = ''
     if (ev.event_at) {
-      const parts = ev.event_at.split(' ')
-      evDate = parts[0] || ''
-      evTime = parts[1] || ''
+      const [date = '', time = ''] = ev.event_at.split(isVayu ? /[T ]/ : ' ')
+      evDate = date
+      evTime = isVayu ? (time.match(/^\d{1,2}:\d{2}(?::\d{2})?/)?.[0] || '') : time
     } else {
       evDate = ev.date || ev.event_date || ev.created_at || ''
       evTime = ev.time || ev.event_time || ''
@@ -375,6 +385,10 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
       rawTime: evTime
     }
   })
+
+  if (isVayu && events.length === 0 && !infoMap['Status'] && !shipment.status) {
+    throw new Error('Vayu returned no tracking events or status')
+  }
 
   // Extract forwarding_no (Carrier AWB 2 e.g. UPS / FedEx / DHL)
   let fwdFromInfoMap = ''
@@ -456,7 +470,7 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
       success: true,
       vendorName: vendorDisplayName,
       vendorCode: (config?.vendor_code || '').toLowerCase(),
-      endpoint: trackingUrl,
+      endpoint: isVayu ? trackingUrl.origin + trackingUrl.pathname : trackingUrl,
       httpStatus: response.status,
       latencyMs,
       timestamp: new Date().toISOString(),
@@ -732,7 +746,7 @@ export const liveTrack = async (req, res) => {
         const vals = []
         const vAwb = String(trackResult.shipmentInfo?.vendorAwbNo || '').trim()
         if (vAwb && vAwb !== '0' && vAwb !== 'null' && vAwb !== 'undefined' && vAwb !== '0.00' && vAwb !== 'None' && vAwb !== '-' && vAwb !== '—') {
-          if (!matchedShipment.vendor_awb_number || matchedShipment.vendor_awb_number === matchedShipment.tracking_number) {
+          if (trackResult.vendorCode !== 'vayu' && (!matchedShipment.vendor_awb_number || matchedShipment.vendor_awb_number === matchedShipment.tracking_number)) {
             updates.push('vendor_awb_number = ?')
             vals.push(vAwb)
           } else if (vAwb !== matchedShipment.vendor_awb_number && vAwb !== matchedShipment.tracking_number) {
@@ -761,7 +775,7 @@ export const liveTrack = async (req, res) => {
           for (const ev of trackResult.events) {
             const evStatus = ev.status || 'Event recorded'
             const evLocation = ev.location || ''
-            const evDate = ev.rawDate || ev.date || new Date().toISOString().split('T')[0]
+            const evDate = (trackResult.vendorCode === 'vayu' ? ev.date : ev.rawDate || ev.date) || new Date().toISOString().split('T')[0]
             const evTime = ev.rawTime || ev.time || '00:00:00'
             const combinedTime = `${evDate} ${evTime}`.trim()
 
@@ -784,7 +798,7 @@ export const liveTrack = async (req, res) => {
 
 // Helper to attach Prince Express origin & manifest events
 function attachCompanyOriginEvents(result, matchedShipment) {
-  if (!result) return
+  if (!result || (result.vendorCode === 'vayu' && !matchedShipment)) return
 
   const originCity = (matchedShipment?.s_city || matchedShipment?.sender_city || matchedShipment?.origin || result.shipmentInfo?.origin || 'SURAT').toUpperCase()
   const originCountry = (matchedShipment?.s_country || matchedShipment?.sender_country || result.shipmentInfo?.originCountry || 'INDIA').toUpperCase()
@@ -922,8 +936,8 @@ function attachCompanyOriginEvents(result, matchedShipment) {
     return 0
   })
 
-  // If no external events exist or top event is our manifest, update current status and stage
-  if (result.events.length > 0) {
+  // Preserve Vayu's carrier status when adding Prince Express origin events.
+  if (result.vendorCode !== 'vayu' && result.events.length > 0) {
     const topEvent = result.events[0]
     if (isApiPushed) {
       result.currentStatus = topEvent.status || topEvent.activity || 'Shipment Manifested & Dispatched from Origin Hub'
@@ -963,12 +977,12 @@ function attachCompanyOriginEvents(result, matchedShipment) {
     }
 
     // Pace accepts only explicitly selected or linked shipments.
-    const allConfigs = isPaceVendor(config, vendorCode) ? [] : await query(
+    const allConfigs = isPaceVendor(config, vendorCode) || isVayuVendor(config, vendorCode) ? [] : await query(
       `SELECT * FROM vendor_api_configs WHERE is_active = TRUE ORDER BY created_at DESC`
     )
 
     for (const cfg of allConfigs) {
-      if (isPaceVendor(cfg)) continue
+      if (isPaceVendor(cfg) || isVayuVendor(cfg)) continue
       const tracker = resolveTracker(cfg)
 
       // Try tracking with vendorAwbToTrack first, and searchStr as fallback
