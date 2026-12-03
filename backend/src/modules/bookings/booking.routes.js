@@ -3,6 +3,7 @@ import multer from 'multer'
 import path from 'path'
 import fs from 'fs'
 import authMiddleware from '../../middlewares/auth.middleware.js'
+import { presentTracking } from '../tracking/trackingPresentation.js'
 
 import {
   createBooking,
@@ -89,7 +90,7 @@ router.post('/:id/push', authMiddleware, pushBookingToApi)
 router.post('/:id/manual-vendor-awb', authMiddleware, manualVendorAwbPush)
 router.post('/:id/clone', authMiddleware, cloneBooking)
 router.get('/', authMiddleware, getBookings)
-router.get('/:id', authMiddleware, getBookingById)
+router.get('/:id', authMiddleware, presentTracking, getBookingById)
 router.get('/:id/vendor-document', authMiddleware, getVendorDocument)
 router.get('/:id/invoice-pdf', authMiddleware, getInvoicePdf)
 router.get('/:id/bill-pdf', authMiddleware, getWaybillPdf)
