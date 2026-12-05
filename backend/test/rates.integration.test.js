@@ -17,6 +17,9 @@ mock.module('../src/config/db.js', {
         return [{
           id: 7, rule_type: 'weight', vendor_code: 'pacific', is_active: 1,
           min_weight: 2.5, max_weight: 3, margin_type: 'percentage', margin_value: 10
+        }, {
+          id: 8, rule_type: 'country', vendor_code: 'pacific', is_active: 1, country: 'Kenya',
+          min_weight: 0, max_weight: 2, margin_type: 'fixed_amount', margin_value: 25
         }]
       }
       throw new Error('Unexpected database query')
@@ -31,6 +34,14 @@ const upstream = createServer((req, res) => {
   res.setHeader('Content-Type', 'application/json')
   if (url.pathname === '/api/services.php') {
     return res.end(JSON.stringify({ ok: true, services: [{ service_code: 'PXC-SELF' }] }))
+  }
+
+  if (params.country === 'Malaysia' && params.postcode === '88000' && params.destination === 'Malaysia(SKYNET)') {
+    res.statusCode = 422
+    return res.end(JSON.stringify({
+      ok: false, error: 'Postcode 88000 requires an East Malaysia rate option.',
+      error_code: 'MALAYSIA_POSTCODE_MISMATCH'
+    }))
   }
 
   const choices = ['BEROWRA [2081]', 'COWAN [2081]']
@@ -164,6 +175,44 @@ test('returns locality options before quoting an ambiguous postcode and applies 
   assert.equal(quote.base_vendor_cost, 3737.5)
   assert.equal(quote.profit_margin_amount, 373.75)
   assert.equal(quote.final_rate, 4111.25)
+})
+
+test('Pacific variant metadata and quotes use the workbook country and preserve postcode, destination and service', async () => {
+  setting = 'true'
+  const destinations = [
+    ['KE', 'Kenya', 'Kenya(Duty Paid)', 'PXC-SELF-DDP', '00100'],
+    ['TZ', 'Tanzania', 'Tanzania(Dar es salaam)', 'PXC-SELF', '11101'],
+    ['ZM', 'Zambia', 'ZAMBIA(OTHER)', 'PXC-SELF', '10101'],
+    ['MY', 'Malaysia', 'East Malaysia (Zip Code 87000-99000)', 'PXC-SELF', '88000']
+  ]
+
+  for (const [iso, name, destination, service, postcode] of destinations) {
+    const metadata = await fetch(endpoint + '/api/rates/services?' + new URLSearchParams({
+      vendor: 'pacific', country: iso, postcode
+    }))
+    assert.equal(metadata.status, 200)
+    assert.equal(upstreamRequests.at(-1).params.country, name)
+    assert.equal(upstreamRequests.at(-1).params.postcode, postcode)
+
+    const response = await calculate({ country: iso, destination, service_code: service, postcode })
+    assert.equal(response.status, 200)
+    const outbound = upstreamRequests.at(-1).params
+    assert.equal(outbound.country, name)
+    assert.equal(outbound.destination, destination)
+    assert.equal(outbound.service_code, service)
+    if (iso === 'KE') {
+      const quote = await response.json()
+      assert.equal(quote.duty_paid, 'Yes')
+      assert.equal(quote.final_rate, 1925)
+    }
+  }
+
+  const mismatch = await calculate({ country: 'MY', destination: 'Malaysia(SKYNET)', postcode: '88000' })
+  assert.equal(mismatch.status, 422)
+  assert.equal((await mismatch.json()).error_code, 'MALAYSIA_POSTCODE_MISMATCH')
+
+  await fetch(endpoint + '/api/rates/services?vendor=other&country=MY')
+  assert.equal(upstreamRequests.at(-1).params.country, 'MY')
 })
 
 test('rejects invalid weights, unavailable tariffs and sandbox requests outside the configured rates origin', async () => {

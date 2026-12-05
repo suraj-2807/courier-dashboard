@@ -1,3 +1,4 @@
+import { pacificRateCountry } from './ratesApi.service.js'
 import { query, execute } from '../config/db.js'
 
 /**
@@ -178,6 +179,7 @@ export async function calculateProfitMargin({
   const numWeight = Math.max(0.001, parseFloat(weight) || 1)
   const cleanVendor = String(vendor_code || '').toLowerCase().trim()
   const cleanCountry = String(country || '').toLowerCase().trim()
+  const ratesCountry = pacificRateCountry(cleanVendor, cleanCountry).toLowerCase()
 
   let activeRules = []
   try {
@@ -207,9 +209,11 @@ export async function calculateProfitMargin({
     } else if (rule.rule_type === 'country') {
       const ruleCountry = String(rule.country || '').toLowerCase().trim()
       if (ruleCountry !== '' && cleanCountry !== '') {
-        matches = ruleCountry === cleanCountry ||
-                  cleanCountry.includes(ruleCountry) ||
-                  ruleCountry.includes(cleanCountry)
+        const ruleRatesCountry = pacificRateCountry(cleanVendor, ruleCountry).toLowerCase()
+        const hasCountryAlias = ratesCountry !== cleanCountry || ruleRatesCountry !== ruleCountry
+        matches = hasCountryAlias
+          ? ruleRatesCountry === ratesCountry
+          : ruleCountry === cleanCountry || cleanCountry.includes(ruleCountry) || ruleCountry.includes(cleanCountry)
       }
     }
 

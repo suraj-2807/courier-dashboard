@@ -201,7 +201,6 @@ export default function NewBookingPage() {
   // Bill-only fields (NOT sent to API)
   const [finalChargeableWeight, setFinalChargeableWeight] = useState('')
   const [extraCharge, setExtraCharge] = useState('')
-  const finalShippingCharge = ((parseFloat(form.shipping_charge) || 0) + (parseFloat(extraCharge) || 0)).toFixed(2)
 
   // Ref for auto-focus on new invoice row
   const invoiceDescRefs = useRef([])
@@ -1085,10 +1084,15 @@ export default function NewBookingPage() {
 
   const [selectedDestinationVariant, setSelectedDestinationVariant] = useState(form.destination_variant || '')
 
+  const usesWorkbookVariants = isPacificVendor && /^(KE|KENYA|TZ|TANZANIA|ZM|ZAMBIA|MY|MALAYSIA)$/i.test(destCountry)
+  const isMalaysiaWorkbook = usesWorkbookVariants && /^(MY|MALAYSIA)$/i.test(destCountry)
+  const servicesDestination = usesWorkbookVariants ? '' : selectedDestinationVariant
+  const servicesPostcode = isMalaysiaWorkbook ? (form.receiver_pincode || '').trim() : ''
+
   // Fetch destination country services for this vendor from Rates API
   const { data: countryServicesData } = useQuery({
-    queryKey: ['rates-country-services', vendorCode, destCountry, selectedDestinationVariant],
-    queryFn: () => getVendorServices(vendorCode, destCountry, selectedDestinationVariant),
+    queryKey: ['rates-country-services', vendorCode, destCountry, servicesDestination, servicesPostcode],
+    queryFn: () => getVendorServices(vendorCode, destCountry, servicesDestination, servicesPostcode),
     enabled: Boolean(form.vendor_config_id && destCountry && isRatesApiEnabled),
     staleTime: 60 * 1000
   })
@@ -1101,8 +1105,25 @@ export default function NewBookingPage() {
     return []
   }, [countryServicesData])
 
+  const workbookVariant = usesWorkbookVariants
+    ? destinationVariants.find(v => v.destination.toUpperCase() === selectedDestinationVariant.toUpperCase())
+    : null
+
   // Automatically sync selectedDestinationVariant with available variants
   useEffect(() => {
+    if (usesWorkbookVariants) {
+      if (!countryServicesData?.ok) return
+      const previous = selectedDestinationVariant || form.destination_variant || ''
+      const next = destinationVariants.find(v => v.destination.toUpperCase() === previous.toUpperCase())
+        || destinationVariants.find(v => v.label === 'Standard')
+        || destinationVariants[0]
+      if (next && next.destination !== selectedDestinationVariant) {
+        handleVariantChange(next.destination)
+      } else if (!next && previous) {
+        handleVariantChange('')
+      }
+      return
+    }
     if (destinationVariants.length > 0) {
       const matchExisting = destinationVariants.find(v => v.destination === form.destination_variant || v.destination === selectedDestinationVariant)
       if (matchExisting) {
@@ -1120,7 +1141,7 @@ export default function NewBookingPage() {
         updateForm('destination_variant', '')
       }
     }
-  }, [destCountry, destinationVariants])
+  }, [destCountry, destinationVariants, usesWorkbookVariants, countryServicesData?.ok])
 
   const handleVariantChange = (newDest) => {
     setSelectedDestinationVariant(newDest)
@@ -1128,7 +1149,7 @@ export default function NewBookingPage() {
     const matchingVariant = destinationVariants.find(v => v.destination === newDest)
     if (matchingVariant?.is_duty_paid) {
       updateForm('duty_paid', 'Yes')
-    } else if (matchingVariant) {
+    } else if (matchingVariant || usesWorkbookVariants) {
       updateForm('duty_paid', '')
     }
     if (matchingVariant?.services?.length > 0) {
@@ -1161,6 +1182,7 @@ export default function NewBookingPage() {
               prioritized = variantSvcs
             }
           }
+          if (usesWorkbookVariants) return prioritized
           // Merge in any vendor services not already in the API result
           const apiCodes = new Set(prioritized.map(s => s.code?.toUpperCase()))
           const extraVendor = vendorServices.filter(vs => !apiCodes.has(vs.code?.toUpperCase()))
@@ -1171,7 +1193,7 @@ export default function NewBookingPage() {
       }
     }
     return vendorServices
-  }, [isRatesApiEnabled, destCountry, countryServicesData, vendorServices, selectedDestinationVariant, destinationVariants])
+  }, [isRatesApiEnabled, destCountry, countryServicesData, vendorServices, selectedDestinationVariant, destinationVariants, usesWorkbookVariants])
 
   // Sync selected service_code when country or filtered services change
   useEffect(() => {
@@ -1245,7 +1267,43 @@ export default function NewBookingPage() {
   // ── Take Rate from Live Rates API ──
   // By default false: uses default rate calculation, only calculates from API when checked and vendor selected
   const [takeRateFromSheet, setTakeRateFromSheet] = useState(false)
-  const [rateSheetResult, setRateSheetResult] = useState(null)
+  const [rateQuote, setRateQuote] = useState(null)
+  const [liveWeightOverride, setLiveWeightOverride] = useState('')
+  const usesLiveRate = isRatesApiEnabled && takeRateFromSheet
+  const parcelRateWeight = parcels.reduce((sum, parcel) => {
+    const length = Number(parcel.length) || 0
+    const breadth = Number(parcel.breadth || parcel.width) || 0
+    const height = Number(parcel.height) || 0
+    const volumeWeight = length > 0 && breadth > 0 && height > 0
+      ? length * breadth * height / 5000
+      : Number(parcel.volumetric_weight) || 0
+    return sum + Math.max(Number(parcel.weight) || 0, volumeWeight)
+  }, 0)
+  const liveQuoteWeight = Number(liveWeightOverride) || Number(parcelRateWeight.toFixed(9))
+    || Math.max(Number(form.weight) || 0, Number(form.volumetric_weight) || 0)
+  const quoteDestination = usesWorkbookVariants
+    ? workbookVariant?.destination || ''
+    : selectedDestinationVariant || form.destination_variant || ''
+  const quoteInput = {
+    vendor_code: vendorCode,
+    country: destCountry,
+    destination: quoteDestination,
+    destination_variant: quoteDestination,
+    service_code: form.service_code || '',
+    weight: liveQuoteWeight,
+    postcode: form.receiver_pincode || '',
+    state: form.receiver_state || '',
+    town_city: form.receiver_city || ''
+  }
+  const quoteKey = JSON.stringify([form.vendor_config_id, quoteInput])
+  const rateSheetResult = usesLiveRate && rateQuote?.key === quoteKey ? rateQuote.result : null
+  const billShippingCharge = usesLiveRate ? rateSheetResult?.vendor_rate ?? '' : form.shipping_charge
+  const billRatePerKg = usesLiveRate ? rateSheetResult?.rate_per_kg ?? '' : form.rate_per_kg
+  const finalShippingCharge = usesLiveRate && !rateSheetResult
+    ? ''
+    : ((parseFloat(billShippingCharge) || 0) + (parseFloat(extraCharge) || 0)).toFixed(2)
+  const waitingForWorkbookOption = usesWorkbookVariants &&
+    (!countryServicesData?.ok || (destinationVariants.length > 0 && !workbookVariant))
   const [apiRateError, setApiRateError] = useState(null)
   const [rateSheetLoading, setRateSheetLoading] = useState(false)
   const [showCalculationBreakdown, setShowCalculationBreakdown] = useState(false)
@@ -1256,7 +1314,8 @@ export default function NewBookingPage() {
       rateRequest.current += 1
       setTakeRateFromSheet(false)
       setRateSheetLoading(false)
-      setRateSheetResult(null)
+      setRateQuote(null)
+      setLiveWeightOverride('')
       setApiRateError(null)
     }
   }, [isRatesApiEnabled])
@@ -1277,47 +1336,29 @@ export default function NewBookingPage() {
       return
     }
 
-    const destCountry = (form.receiver_country || '').trim()
-    const chgWt = parseFloat(finalChargeableWeight) || parseFloat(form.chargeable_weight) || parseFloat(form.weight) || 0
+    if (waitingForWorkbookOption) {
+      if (showToast) toast.error('Rate sheet destination options are unavailable. Check the destination and try again.')
+      return
+    }
 
-    if (!destCountry || chgWt <= 0) {
+    if (!destCountry || liveQuoteWeight <= 0) {
       if (showToast) {
         if (!destCountry) toast.error('Please enter receiver country')
-        else if (chgWt <= 0) toast.error('Please enter shipment weight')
+        else if (liveQuoteWeight <= 0) toast.error('Please enter shipment weight')
       }
       return
     }
 
-    const vendorCode = selectedVendor?.vendor_code || (isPacificVendor ? 'pacific' : (selectedVendor?.name?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'pacific'))
-
     const requestId = ++rateRequest.current
     setRateSheetLoading(true)
-    setRateSheetResult(null)
+    setRateQuote(null)
     setApiRateError(null)
     try {
-      const res = await calculateVendorRate({
-        vendor_code: vendorCode,
-        country: destCountry,
-        destination: selectedDestinationVariant || form.destination_variant || '',
-        destination_variant: selectedDestinationVariant || form.destination_variant || '',
-        service_code: form.service_code || '',
-        weight: chgWt,
-        postcode: form.receiver_pincode || '',
-        state: form.receiver_state || '',
-        town_city: form.receiver_city || ''
-      })
+      const res = await calculateVendorRate(quoteInput)
       if (requestId !== rateRequest.current) return
       if (res && res.success && res.vendor_rate !== undefined) {
-        setRateSheetResult(res)
+        setRateQuote({ key: quoteKey, result: res })
         setApiRateError(null)
-        setForm(prev => ({
-          ...prev,
-          shipping_charge: String(res.vendor_rate),
-          rate_per_kg: res.rate_per_kg ? String(res.rate_per_kg) : prev.rate_per_kg,
-          duty_paid: res.duty_paid || prev.duty_paid || '',
-          is_remote: res.is_remote || '',
-          remote_status: res.remote_status || ''
-        }))
         if (showToast) {
           const profitNotice = res.profit_margin_amount > 0 ? ` (+₹${res.profit_margin_amount} profit added)` : ''
           toast.success(`${selectedVendor?.name || vendorCode.toUpperCase()} Rate: ₹${res.vendor_rate}${profitNotice}${res.transit_time ? ` (${res.transit_time})` : ''}`)
@@ -1326,7 +1367,7 @@ export default function NewBookingPage() {
         const errMsg = res?.message || res?.error || 'Rate could not be calculated via Rates API'
         setApiRateError(errMsg)
         if (showToast) {
-          toast.error(`${errMsg}. You can enter custom rates below.`)
+          toast.error(`${errMsg}. Turn off live rates to enter a manual charge.`)
         }
       }
     } catch (err) {
@@ -1334,7 +1375,7 @@ export default function NewBookingPage() {
       const errMsg = err.response?.data?.message || err.response?.data?.error || err.message || 'Failed to fetch rate from Rates API'
       setApiRateError(errMsg)
       if (showToast) {
-        toast.error(`${errMsg}. You can enter custom rates below.`)
+        toast.error(`${errMsg}. Turn off live rates to enter a manual charge.`)
       }
     } finally {
       if (requestId === rateRequest.current) setRateSheetLoading(false)
@@ -1343,33 +1384,14 @@ export default function NewBookingPage() {
 
   // Auto-fetch rate from rate sheet when enabled and relevant fields change (once vendor is selected)
   useEffect(() => {
-    if (!isRatesApiEnabled) return
-    if (!takeRateFromSheet) return
-    if (!form.vendor_config_id) return
-    const destCountry = (form.receiver_country || '').trim()
-    const chgWt = parseFloat(finalChargeableWeight) || parseFloat(form.chargeable_weight) || parseFloat(form.weight) || 0
-
-    if (!destCountry || chgWt <= 0) return
-
-    const timer = setTimeout(() => {
-      fetchRateFromSheet(false)
-    }, 400)
+    rateRequest.current += 1
+    setRateQuote(null)
+    setApiRateError(null)
+    setRateSheetLoading(false)
+    if (!usesLiveRate || !form.vendor_config_id || !destCountry || liveQuoteWeight <= 0 || waitingForWorkbookOption) return
+    const timer = setTimeout(() => fetchRateFromSheet(false), 400)
     return () => clearTimeout(timer)
-  }, [
-    isRatesApiEnabled,
-    takeRateFromSheet,
-    form.vendor_config_id,
-    form.receiver_country,
-    selectedDestinationVariant,
-    form.destination_variant,
-    form.service_code,
-    form.receiver_state,
-    form.receiver_pincode,
-    form.receiver_city,
-    finalChargeableWeight,
-    form.chargeable_weight,
-    form.weight
-  ])
+  }, [usesLiveRate, quoteKey, waitingForWorkbookOption])
 
   // Dedicated handler for changing number of pieces/boxes
   const handlePiecesChange = (val) => {
@@ -1645,8 +1667,11 @@ export default function NewBookingPage() {
 
   // Build the common payload used by both save and push
   const buildPayload = () => {
+    if (usesLiveRate && !rateSheetResult) {
+      throw new Error('Get a live quote for the current shipment or turn off live rates to enter a manual charge.')
+    }
     const decVal = parseFloat(form.declared_value) || invoiceTotalAmount || 0
-    const shipCharge = parseFloat(form.shipping_charge) || 0
+    const shipCharge = parseFloat(billShippingCharge) || 0
     const extraChargeVal = parseFloat(extraCharge) || 0
     const totAmount = parseFloat((shipCharge + extraChargeVal).toFixed(2))
 
@@ -1700,10 +1725,10 @@ export default function NewBookingPage() {
     declared_value: decVal,
     package_type: form.package_type,
     payment_mode: form.payment_mode,
-    rate_per_kg: parseFloat(form.rate_per_kg) || 0,
+    rate_per_kg: parseFloat(billRatePerKg) || 0,
     shipping_charge: shipCharge,
     extra_charge: parseFloat(extraCharge) || 0,
-    final_chargeable_weight: parseFloat(finalChargeableWeight) ? Math.ceil(parseFloat(finalChargeableWeight)) : (parcels.length > 1 && totalParcelChg > 0 ? totalParcelChg : (parseFloat(form.chargeable_weight) ? Math.ceil(parseFloat(form.chargeable_weight)) : 0)),
+    final_chargeable_weight: rateSheetResult?.chargeable_weight ?? (parseFloat(finalChargeableWeight) ? Math.ceil(parseFloat(finalChargeableWeight)) : (parcels.length > 1 && totalParcelChg > 0 ? totalParcelChg : (parseFloat(form.chargeable_weight) ? Math.ceil(parseFloat(form.chargeable_weight)) : 0))),
     total_amount: totAmount,
     order_reference: form.order_reference,
     remarks: form.remarks,
@@ -1821,10 +1846,10 @@ export default function NewBookingPage() {
     kyc_details: form.kyc_details || null,
 
     // Destination variant & duty paid
-    destination_variant: form.destination_variant || '',
-    duty_paid: form.duty_paid || '',
-    is_remote: form.is_remote || 0,
-    remote_status: form.remote_status || 'NONE'
+    destination_variant: usesWorkbookVariants ? quoteDestination : form.destination_variant || '',
+    duty_paid: rateSheetResult ? rateSheetResult.duty_paid || '' : form.duty_paid || '',
+    is_remote: rateSheetResult?.is_remote ?? (form.is_remote || 0),
+    remote_status: rateSheetResult?.remote_status ?? (form.remote_status || 'NONE')
   }
 
   // DEBUG: Log request linking values
@@ -2876,10 +2901,10 @@ export default function NewBookingPage() {
                     )}
 
                     {/* Rate Sheet Destination Option Dropdown — Rendered automatically when a country has multiple options in the sheet */}
-                    {destinationVariants.length > 1 && (
+                    {(destinationVariants.length > 1 || (isMalaysiaWorkbook && destinationVariants.length === 1)) && (
                       <CompactField label="Rate Sheet Destination Option">
                         <select
-                          value={selectedDestinationVariant || form.destination_variant || ''}
+                          value={quoteDestination}
                           onChange={e => handleVariantChange(e.target.value)}
                           className="w-full bg-transparent focus:outline-none text-[13px] text-purple-900 font-bold cursor-pointer"
                         >
@@ -3077,9 +3102,13 @@ export default function NewBookingPage() {
                       type="number"
                       step="0.01"
                       placeholder="0.00"
-                      value={finalChargeableWeight}
+                      value={usesLiveRate ? rateSheetResult?.chargeable_weight ?? (liveWeightOverride || liveQuoteWeight || '') : finalChargeableWeight}
                       onChange={e => {
                         const val = e.target.value
+                        if (usesLiveRate) {
+                          setLiveWeightOverride(val)
+                          return
+                        }
                         setFinalChargeableWeight(val)
                         // Recalculate shipping charge using rate_per_kg only on new bookings, not drafts/edits
                         const rate = parseFloat(form.rate_per_kg) || 0
@@ -3117,22 +3146,7 @@ export default function NewBookingPage() {
                               const val = e.target.checked
                               setTakeRateFromSheet(val)
                               setApiRateError(null)
-                              if (val) {
-                                if (form.vendor_config_id) {
-                                  fetchRateFromSheet(true)
-                                } else {
-                                  toast('Select a Vendor above to fetch live rate from the Rates API', { icon: 'ℹ️' })
-                                }
-                              } else {
-                                setRateSheetResult(null)
-                                setApiRateError(null)
-                                // Revert to default rate calculation
-                                const rate = parseFloat(form.rate_per_kg) || 0
-                                const w = parseFloat(finalChargeableWeight) || parseFloat(form.chargeable_weight) || parseFloat(form.weight) || 0
-                                if (rate > 0 && w > 0) {
-                                  setForm(prev => ({ ...prev, shipping_charge: (rate * w).toFixed(2) }))
-                                }
-                              }
+                              if (!val) setLiveWeightOverride('')
                             }}
                             className="w-4 h-4 text-red-600 rounded border-gray-300 focus:ring-red-500 cursor-pointer accent-red-600"
                           />
@@ -3188,7 +3202,7 @@ export default function NewBookingPage() {
                             <div>
                               <span className="font-bold">API rate unavailable:</span> {apiRateError}
                               <div className="text-[10.5px] text-amber-800 mt-0.5 font-medium">
-                                You can enter custom rates directly in the <strong className="text-gray-900">Shipping Charge</strong> or <strong className="text-gray-900">Rate / Kg</strong> fields below.
+                                Turn off live rates to enter a manual charge.
                               </div>
                             </div>
                           </div>
@@ -3349,7 +3363,8 @@ export default function NewBookingPage() {
                         type="number"
                         step="0.01"
                         placeholder="0.00"
-                        value={form.rate_per_kg || ''}
+                        value={billRatePerKg || ''}
+                        readOnly={usesLiveRate}
                         onChange={e => {
                           const rateVal = e.target.value
                           const chgWt = parseFloat(finalChargeableWeight) || parseFloat(form.chargeable_weight) || parseFloat(form.weight) || 0
@@ -3371,7 +3386,8 @@ export default function NewBookingPage() {
                         type="number"
                         step="0.01"
                         placeholder="0.00"
-                        value={form.shipping_charge || ''}
+                        value={billShippingCharge || ''}
+                        readOnly={usesLiveRate}
                         onChange={e => {
                           const val = e.target.value
                           const chgWt = parseFloat(finalChargeableWeight) || parseFloat(form.chargeable_weight) || parseFloat(form.weight) || 0
