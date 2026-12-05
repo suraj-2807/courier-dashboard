@@ -1,6 +1,7 @@
 import { getPaceTrackingSettings, isPaceVendor } from '../../courierAdapters/PaceAdapter.js'
 import { isVayuVendor, vayuTrackingUrl } from '../../courierAdapters/vayuTracking.js'
 import { query } from '../../config/db.js'
+import { collectForwardingNumbers } from '../../services/vendorArtifacts.service.js'
 import { decrypt } from '../../utils/encryption.js'
 import { newestTrackingEventFirst } from './trackingEventTime.js'
 
@@ -133,6 +134,7 @@ async function trackPacific(awb, config) {
     shipmentInfo: {
       awbNo: tracking.AWBNo || awb,
       vendorAwbNo: secondaryAwb,
+      forwardingNumbers: collectForwardingNumbers([tracking, resObj], [awb, tracking.AWBNo]),
       secondaryCarrier: secondaryCarrier,
       bookingDate: tracking.BookingDate1 || tracking.BookingDate || '',
       origin: tracking.Origin || '',
@@ -443,6 +445,7 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
     shipmentInfo: {
       awbNo: trackingData.tracking_no || shipment.tracking_no || shipment.docket_no || cleanAwb,
       vendorAwbNo: secondaryAwb,
+      forwardingNumbers: collectForwardingNumbers([trackingData, shipment, infoMap], [primaryAwb, primaryVendorAwb, cleanAwb]),
       secondaryCarrier: secondaryCarrier,
       bookingDate: infoMap['Booking Date'] || shipment.booking_date || shipment.created_at || '',
       origin: originCity,
@@ -614,6 +617,15 @@ export const searchTracking = async (req, res) => {
 export const liveTrack = async (req, res) => {
   try {
     const { awb, vendor_code } = req.query
+    const includeForwarding = req.route?.path === '/live-details' && Boolean(req.user?.id)
+    const sendTracking = (result, sameVendor = true) => {
+      const { forwardingNumbers, ...shipmentInfo } = result.shipmentInfo || {}
+      if (includeForwarding && sameVendor) {
+        res.set('Cache-Control', 'private, no-store')
+        shipmentInfo.forwardingNumbers = forwardingNumbers || []
+      }
+      return res.json({ success: true, tracking: { ...result, shipmentInfo } })
+    }
 
     if (!awb) {
       return res.status(400).json({
@@ -634,7 +646,7 @@ export const liveTrack = async (req, res) => {
       try {
         const tracking = await trackPacific(searchStr, paceConfig)
         if (tracking.events.length || tracking.shipmentInfo.awbNo) {
-          return res.json({ success: true, tracking })
+          return sendTracking(tracking)
         }
       } catch (error) {
         return res.status(502).json({ success: false, message: error.message })
@@ -969,7 +981,7 @@ function attachCompanyOriginEvents(result, matchedShipment) {
             }
           }
           attachCompanyOriginEvents(result, matchedShipment)
-          return res.json({ success: true, tracking: result })
+          return sendTracking(result)
         }
       } catch (trackErr) {
         console.warn(`Direct tracker failed for AWB ${vendorAwbToTrack} on config ${config.name}:`, trackErr.message)
@@ -1007,7 +1019,7 @@ function attachCompanyOriginEvents(result, matchedShipment) {
               }
             }
             attachCompanyOriginEvents(result, matchedShipment)
-            return res.json({ success: true, tracking: result })
+            return sendTracking(result, Boolean(config?.id && config.id === cfg.id))
           }
         } catch (err) {
           // Continue to next config
@@ -1063,7 +1075,7 @@ function attachCompanyOriginEvents(result, matchedShipment) {
         }
       }
       attachCompanyOriginEvents(initialResult, matchedShipment)
-      return res.json({ success: true, tracking: initialResult })
+      return sendTracking(initialResult)
     }
 
     return res.status(404).json({

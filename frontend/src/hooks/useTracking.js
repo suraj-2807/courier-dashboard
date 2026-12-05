@@ -11,11 +11,11 @@ export const useTrackingSearch = (trackingNumber) => {
   })
 }
 
-export const useLiveTracking = (awb, vendorCode) => {
+export const useLiveTracking = (awb, vendorCode, details = false) => {
   return useQuery({
-    queryKey: ['live-tracking', awb, vendorCode],
+    queryKey: ['live-tracking', awb, vendorCode, details],
     queryFn: () =>
-      trackingApi.liveTrack(awb, vendorCode).then((res) => res.data),
+      trackingApi.liveTrack(awb, vendorCode, details).then((res) => res.data),
     enabled: !!awb && awb.length >= 3,
     retry: false,
     staleTime: 60000 // Cache for 1 minute

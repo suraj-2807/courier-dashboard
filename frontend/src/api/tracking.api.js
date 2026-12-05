@@ -6,8 +6,8 @@ export const trackingApi = {
       params: { tracking_number: trackingNumber }
     }),
 
-  liveTrack: (awb, vendorCode) =>
-    api.get('/tracking/live', {
+  liveTrack: (awb, vendorCode, details = false) =>
+    api.get(details ? '/tracking/live-details' : '/tracking/live', {
       params: {
         awb,
         ...(vendorCode ? { vendor_code: vendorCode } : {})

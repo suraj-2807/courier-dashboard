@@ -39,16 +39,46 @@ function responseLayers(raw) {
   return [raw, ...nested, ...nested.map(layer => namedFields(layer).get('data')).filter(object)]
 }
 
-const forwardingKeys = [
-  ['forwardingno', 'forwordingno', 'forwardingnumber', 'forwardingawb', 'vendorawbno', 'vendorawbno1', 'secondaryawb', 'vendorawb2'],
-  ['forwardingno1', 'forwardingno2', 'forwardingnumber1', 'forwardingawb2', 'vendorawbno2', 'vendorawbno1', 'secondaryawb2']
+const primaryForwardingKeys = [
+  'forwardingno', 'forwordingno', 'forwardingnumber', 'forwardingawb', 'carriertrackingno', 'carrierno', 'fwdno',
+  'vendorawbno1', 'vendorawbno', 'secondaryawb', 'vendorawb2', 'awb2'
 ]
+const secondaryForwardingKeys = [
+  'forwardingno2', 'forwordingno2', 'forwardingnumber2', 'forwardingawb2', 'fwdno2',
+  'vendorawbno2', 'secondaryawb2'
+]
+const firstNumberedKeys = ['forwardingno1', 'forwordingno1', 'forwardingnumber1', 'forwardingawb1', 'fwdno1']
+
+function forwardingCandidates(fields, slot) {
+  const usesNumberedSlots = !primaryForwardingKeys.slice(0, 4).some(key => validForwardingNumber(fields.get(key)))
+    && secondaryForwardingKeys.slice(0, 5).some(key => validForwardingNumber(fields.get(key)))
+  const keys = slot === 1
+    ? [...primaryForwardingKeys, ...(usesNumberedSlots ? firstNumberedKeys : [])]
+    : [...(!usesNumberedSlots ? firstNumberedKeys : []), ...secondaryForwardingKeys]
+  return keys.map(key => fields.get(key))
+}
+
+export function collectForwardingNumbers(sources, ownAwbs = []) {
+  const fields = sources.flatMap(responseLayers).map(namedFields)
+  const forwarding = []
+  const seen = new Set()
+  for (const slot of [1, 2]) {
+    const number = fields.flatMap(layer => forwardingCandidates(layer, slot))
+      .map(value => validForwardingNumber(value, ownAwbs))
+      .find(value => value && !seen.has(value.toUpperCase()))
+    if (number) {
+      seen.add(number.toUpperCase())
+      forwarding.push({ slot, number })
+    }
+  }
+  return forwarding
+}
 
 export function validForwardingNumber(value, ownAwbs = []) {
   if (typeof value !== 'string' && typeof value !== 'number') return ''
   const number = String(value).trim()
   const key = number.toUpperCase()
-  if (!number || number.length > 100 || /^(?:0+|NULL|UNDEFINED|N\/?A|NONE|[-.]+)$/i.test(number)) return ''
+  if (!number || number.length > 100 || /^(?:0+|NULL|UNDEFINED|N[\/.]?A\.?|NONE|[-.–—]+)$/i.test(number)) return ''
   return ownAwbs.some(awb => String(awb || '').trim().toUpperCase() === key) ? '' : number
 }
 
@@ -59,6 +89,8 @@ const documentFields = new Map([
   ['boxlabel', 'Box Label'],
   ['label', 'Shipping Label'],
   ['shippinglabel', 'Shipping Label'],
+  ['forwarderlabel', 'Forwarder Label'],
+  ['proformainvoice', 'Pro Forma Invoice'],
   ['dpdlabel', 'DPD Label'],
   ['auxlbl', 'Auxiliary Label'],
   ['performa', 'Pro Forma Invoice'],
@@ -112,7 +144,8 @@ function attachment(item, label) {
   const data = attachmentData(typeof item === 'string' ? item
     : fields.get('base64') || fields.get('content') || fields.get('label') ||
       fields.get('pdf') || fields.get('invoice') || fields.get('document') || fields.get('file') ||
-      fields.get('url') || fields.get('downloadurl') || fields.get('fileurl'))
+      fields.get('filecontent') || fields.get('pdfbase64') || fields.get('labelurl') ||
+      fields.get('url') || fields.get('downloadurl') || fields.get('fileurl') || fields.get('documenturl'))
   if (!data) return null
   const name = String(fields.get('filename') || fields.get('name') || '').split(/[/\\]/).at(-1)
     .replace(/[^\p{L}\p{N}.() _-]/gu, '_').replace(/^\.+/, '').trim().slice(0, 120)
@@ -122,7 +155,18 @@ function attachment(item, label) {
   const displayName = name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
   const title = label === 'Vendor Document' && name ? displayName[0].toUpperCase() + displayName.slice(1) : label
   const id = createHash('sha256').update(data.bytes || data.url).digest('hex')
-  return { id, filename, title, ...data }
+  return { id, filename, title, role: documentRole(label, filename), ...data }
+}
+
+function documentRole(label, filename) {
+  const name = keyOf(filename.replace(/\.[^.]+$/, ''))
+  if (['Vendor AWB Copy', 'Shipper Copy'].includes(label) ||
+      /^(?:vendor)?(?:awbcopy|waybill|shippercopy|shippingbill)(?:[0-9].*)?$/.test(name)) return 'awb'
+  if (['Vendor Invoice', 'Commercial Invoice', 'Pro Forma Invoice'].includes(label) ||
+      /^(?:vendor|commercial|proforma|performa|freeform)?invoice(?:[0-9].*)?$/.test(name)) return 'invoice'
+  if (label === 'Box Label' || /^(?:vendor)?(?:box|barcode)label(?:[0-9].*)?$/.test(name)) return 'box'
+  if (label === 'Shipping Label' || /^(?:vendorlabel|shippinglabel|label)$/.test(name)) return 'shipping-label'
+  return 'additional'
 }
 
 function documentsFrom(layers) {
@@ -154,26 +198,21 @@ function documentsFrom(layers) {
 export function collectVendorArtifacts(pushResponse, printResponse, ownAwbs = []) {
   const pushLayers = responseLayers(pushResponse)
   const printLayers = responseLayers(printResponse)
-  const forwarding = []
-  const seen = new Set()
-  const fields = [...printLayers, ...pushLayers].map(namedFields)
-  for (const [index, aliases] of forwardingKeys.entries()) {
-    const value = fields.flatMap(layer => aliases.map(alias => validForwardingNumber(layer.get(alias), ownAwbs)))
-      .find(number => number && !seen.has(number.toUpperCase()))
-    if (value) {
-      seen.add(value.toUpperCase())
-      forwarding.push({ slot: index + 1, number: value })
-    }
+  return {
+    forwarding: collectForwardingNumbers([printResponse, pushResponse], ownAwbs),
+    documents: documentsFrom([...pushLayers, ...printLayers])
   }
-  return { forwarding, documents: documentsFrom([...pushLayers, ...printLayers]) }
 }
 
-export const documentSummary = ({ id, filename, title, url }) => ({ id, filename, title, ...(url && { url }) })
+export const documentSummary = ({ id, filename, title, role, mime, url }) => ({
+  id, filename, title, role, ...(mime && { mime }), ...(url && { url })
+})
 
 export async function fetchPrintAwb(url, credentials, awb, request = fetch) {
   const UserID = String(credentials.user_id || credentials.username || credentials.UserID || '').trim()
   const Password = credentials.password || credentials.Password
-  const CustomerCode = String(credentials.customer_code || credentials.CustomerCode || '').trim()
+  const usesCustomerCodeFallback = [carrierOrigins.get('atlantic'), carrierOrigins.get('pacific')].includes(new URL(url).origin)
+  const CustomerCode = String(credentials.customer_code || credentials.CustomerCode || (usesCustomerCodeFallback ? UserID : '')).trim()
   if (!UserID || !Password || !CustomerCode) throw new Error('The carrier API account needs a User ID, password and customer code.')
 
   const response = await request(url, {
