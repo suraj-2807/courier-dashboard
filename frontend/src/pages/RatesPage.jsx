@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import {
@@ -41,6 +41,7 @@ import {
   clearAllProfitRules,
   previewProfit
 } from '../api/rates.api'
+import { systemSettingsApi } from '../api/systemSettings.api'
 
 export default function RatesPage() {
   const queryClient = useQueryClient()
@@ -56,8 +57,13 @@ export default function RatesPage() {
   // ═══════════════════════════════════════════════════════════════════════
   // VENDORS QUERY
   // ═══════════════════════════════════════════════════════════════════════
+  const { data: settings, isLoading: settingsLoading } = useQuery({
+    queryKey: ['system-settings'],
+    queryFn: systemSettingsApi.getAll
+  })
+  const liveRatesEnabled = settings?.settings?.enable_rates_api === true
   const { data: vendorsData } = useQuery({
-    queryKey: ['rates-vendors'],
+    queryKey: ['rates-vendors', liveRatesEnabled],
     queryFn: getVendors
   })
   const vendorsList = vendorsData?.vendors || [
@@ -227,6 +233,9 @@ export default function RatesPage() {
   const [calcService, setCalcService] = useState('')
   const [calcWeight, setCalcWeight] = useState('3')
   const [calcPostcode, setCalcPostcode] = useState('10001')
+  const [calcState, setCalcState] = useState('')
+  const [calcTown, setCalcTown] = useState('')
+  const [calcTownOptions, setCalcTownOptions] = useState([])
   const [calcLoading, setCalcLoading] = useState(false)
   const [calcResult, setCalcResult] = useState(null)
   const [calcError, setCalcError] = useState(null)
@@ -234,7 +243,7 @@ export default function RatesPage() {
   const { data: servicesData, isLoading: servicesLoading } = useQuery({
     queryKey: ['vendor-services', calcVendor, calcCountry],
     queryFn: () => getVendorServices(calcVendor, calcCountry),
-    enabled: !!calcVendor
+    enabled: liveRatesEnabled && !!calcVendor && !!calcCountry.trim()
   })
   const availableServices = servicesData?.services || []
 
@@ -242,16 +251,28 @@ export default function RatesPage() {
     if (availableServices.length > 0 && !availableServices.find(s => s.service_code === calcService)) {
       setCalcService(availableServices[0].service_code)
     }
-  }, [availableServices])
+  }, [availableServices, calcService])
+
+  useEffect(() => {
+    setCalcTown('')
+    setCalcTownOptions([])
+  }, [calcVendor, calcCountry, calcService, calcPostcode, calcState])
+
+  useEffect(() => {
+    setCalcResult(null)
+    setCalcError(null)
+  }, [liveRatesEnabled, calcVendor, calcCountry, calcService, calcWeight, calcPostcode, calcState, calcTown])
 
   const handleCalculateRate = async (e) => {
     if (e) e.preventDefault()
+    if (!liveRatesEnabled || !calcCountry.trim() || !availableServices.some(service => service.service_code === calcService)) return
     if (!calcWeight || parseFloat(calcWeight) <= 0) {
       toast.error('Please enter a valid weight in kg')
       return
     }
 
     setCalcLoading(true)
+    setCalcResult(null)
     setCalcError(null)
     try {
       const res = await calculateVendorRate({
@@ -259,13 +280,17 @@ export default function RatesPage() {
         country: calcCountry,
         service_code: calcService,
         weight_kg: parseFloat(calcWeight),
-        postcode: calcPostcode
+        postcode: calcPostcode,
+        state: calcState,
+        town_city: calcTown
       })
       setCalcResult(res)
+      setCalcTownOptions(res.town_city_options || [])
       toast.success('Rate calculated with profit margin!')
     } catch (err) {
       const errMsg = err.response?.data?.message || err.response?.data?.error || err.message || 'Failed to calculate rate'
       setCalcError(errMsg)
+      setCalcTownOptions(err.response?.data?.town_city_options || [])
       toast.error(errMsg)
     } finally {
       setCalcLoading(false)
@@ -287,7 +312,7 @@ export default function RatesPage() {
       service_code: explorerService || undefined,
       limit: explorerLimit
     }),
-    enabled: activeTab === 'explorer'
+    enabled: liveRatesEnabled && activeTab === 'explorer'
   })
   const rateRecords = explorerData?.rates || []
 
@@ -297,7 +322,7 @@ export default function RatesPage() {
   const { data: sheetsData, isLoading: sheetsLoading } = useQuery({
     queryKey: ['worksheets-metadata', calcVendor],
     queryFn: () => getWorksheets(calcVendor),
-    enabled: activeTab === 'sheets'
+    enabled: liveRatesEnabled && activeTab === 'sheets'
   })
   const worksheets = sheetsData?.worksheets || []
 
@@ -758,7 +783,14 @@ export default function RatesPage() {
       {/* ═════════════════════════════════════════════════════════════════════ */}
       {/* TAB 2: INTERACTIVE RATE CALCULATOR                                   */}
       {/* ═════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'calculator' && (
+      {activeTab !== 'margins' && !liveRatesEnabled && (
+        <div role="status" className="rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-700">
+          {settingsLoading ? 'Checking live rates settings…' : (
+            <>Live rates are off. Enable Live Rates API in <Link to="/api-settings" className="font-semibold text-emerald-700">API Settings</Link> to request quotes.</>
+          )}
+        </div>
+      )}
+      {activeTab === 'calculator' && liveRatesEnabled && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Calculator Form */}
           <div className="lg:col-span-5 bg-white rounded-3xl p-6 sm:p-7 border border-gray-200/90 shadow-xs space-y-5">
@@ -772,80 +804,114 @@ export default function RatesPage() {
               </p>
             </div>
 
-            <form onSubmit={handleCalculateRate} className="space-y-4">
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Vendor</label>
-                <select
-                  value={calcVendor}
-                  onChange={e => setCalcVendor(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-emerald-500"
-                >
-                  {vendorsList.map(v => (
-                    <option key={v.vendor_code} value={v.vendor_code}>{v.name} ({v.vendor_code})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Destination Country</label>
-                <input
-                  type="text"
-                  value={calcCountry}
-                  onChange={e => setCalcCountry(e.target.value)}
-                  placeholder="e.g. USA, Germany, U.K."
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              {availableServices.length > 0 && (
+            <form onSubmit={handleCalculateRate}>
+              <fieldset disabled={calcLoading} className="space-y-4">
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Service</label>
+                  <label htmlFor="rate-vendor" className="text-xs font-bold text-gray-700 block mb-1">Vendor</label>
                   <select
-                    value={calcService}
-                    onChange={e => setCalcService(e.target.value)}
+                    id="rate-vendor"
+                    value={calcVendor}
+                    onChange={e => setCalcVendor(e.target.value)}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-emerald-500"
                   >
-                    {availableServices.map(s => (
-                      <option key={s.service_code} value={s.service_code}>
-                        {s.service_code} {s.service_name ? `(${s.service_name})` : ''}
-                      </option>
+                    {vendorsList.filter(v => v.is_api_driven).map(v => (
+                      <option key={v.vendor_code} value={v.vendor_code}>{v.name} ({v.vendor_code})</option>
                     ))}
                   </select>
                 </div>
-              )}
 
-              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Weight (kg)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={calcWeight}
-                    onChange={e => setCalcWeight(e.target.value)}
-                    placeholder="e.g. 3"
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Postcode / State</label>
+                  <label htmlFor="rate-country" className="text-xs font-bold text-gray-700 block mb-1">Destination Country</label>
                   <input
                     type="text"
-                    value={calcPostcode}
-                    onChange={e => setCalcPostcode(e.target.value)}
-                    placeholder="e.g. 10001"
+                    id="rate-country"
+                    value={calcCountry}
+                    onChange={e => setCalcCountry(e.target.value)}
+                    placeholder="e.g. USA, Germany, U.K."
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
-              </div>
 
-              <button
-                type="submit"
-                disabled={calcLoading}
-                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-60"
-              >
-                {calcLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Calculator className="w-4 h-4" />}
-                Calculate Final Rate & Profit
-              </button>
+                {availableServices.length > 0 && (
+                  <div>
+                    <label htmlFor="rate-service" className="text-xs font-bold text-gray-700 block mb-1">Service</label>
+                    <select
+                      id="rate-service"
+                      value={calcService}
+                      onChange={e => setCalcService(e.target.value)}
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-emerald-500"
+                    >
+                      {availableServices.map(s => (
+                        <option key={s.service_code} value={s.service_code}>
+                          {s.service_code} {s.service_name ? `(${s.service_name})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="rate-weight" className="text-xs font-bold text-gray-700 block mb-1">Weight (kg)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      id="rate-weight"
+                      value={calcWeight}
+                      onChange={e => setCalcWeight(e.target.value)}
+                      placeholder="e.g. 3"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="rate-postcode" className="text-xs font-bold text-gray-700 block mb-1">Postcode</label>
+                    <input
+                      type="text"
+                      id="rate-postcode"
+                      value={calcPostcode}
+                      onChange={e => setCalcPostcode(e.target.value)}
+                      placeholder="e.g. 10001"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="rate-state" className="text-xs font-bold text-gray-700 block mb-1">State / Province</label>
+                    <input
+                      id="rate-state"
+                      value={calcState}
+                      onChange={e => setCalcState(e.target.value)}
+                      placeholder="e.g. NY"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="rate-town" className="text-xs font-bold text-gray-700 block mb-1">Town / City</label>
+                    <input
+                      id="rate-town"
+                      list="rate-town-options"
+                      value={calcTown}
+                      onChange={e => setCalcTown(e.target.value)}
+                      placeholder="e.g. Cowan [2081]"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-900"
+                    />
+                    <datalist id="rate-town-options">
+                      {calcTownOptions.map(town => <option key={town} value={town} />)}
+                    </datalist>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={calcLoading || servicesLoading || !availableServices.some(service => service.service_code === calcService)}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-60"
+                >
+                  {calcLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Calculator className="w-4 h-4" />}
+                  Calculate Final Rate & Profit
+                </button>
+              </fieldset>
             </form>
           </div>
 
@@ -894,6 +960,12 @@ export default function RatesPage() {
                     <span className="text-gray-500 font-medium">Estimated Transit Time:</span>
                     <span className="font-mono font-bold text-gray-800">{calcResult.transit_time || 'Standard'}</span>
                   </div>
+                  {calcResult.town_city && (
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-gray-500 font-medium">Locality:</span>
+                      <span className="font-mono font-bold text-gray-800">{calcResult.town_city}</span>
+                    </div>
+                  )}
                   {calcResult.zone && (
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-gray-500 font-medium">Destination Zone:</span>
@@ -961,7 +1033,7 @@ export default function RatesPage() {
       {/* ═════════════════════════════════════════════════════════════════════ */}
       {/* TAB 3: RATE RECORDS EXPLORER                                         */}
       {/* ═════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'explorer' && (
+      {activeTab === 'explorer' && liveRatesEnabled && (
         <div className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-200/90 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
             <div>
@@ -1029,7 +1101,7 @@ export default function RatesPage() {
       {/* ═════════════════════════════════════════════════════════════════════ */}
       {/* TAB 4: WORKSHEETS SCHEMA                                             */}
       {/* ═════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'sheets' && (
+      {activeTab === 'sheets' && liveRatesEnabled && (
         <div className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-200/90 shadow-xs space-y-4">
           <div>
             <h3 className="text-lg font-extrabold text-gray-900 flex items-center gap-2">

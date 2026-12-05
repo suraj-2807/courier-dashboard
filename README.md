@@ -321,6 +321,10 @@ API_BASE_URL=http://localhost:5000
 
 Add courier API credentials and other integration settings according to your environment.
 
+Supply `RATES_API_KEY` in the backend environment to connect the Prince Express Rates API.
+`RATES_API_BASE_URL` defaults to `https://rates.princeexp.com`.
+Enable **Live Rates API** in **API Settings** to use live quotes and tariff lookups.
+
 ### 5. Start the backend
 
 ```bash

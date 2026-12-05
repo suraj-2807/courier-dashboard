@@ -1,5 +1,6 @@
 import * as ratesApiService from '../../services/ratesApi.service.js'
 import { query } from '../../config/db.js'
+import { isSettingEnabled } from '../systemSettings/systemSettings.controller.js'
 import {
   calculateProfitMargin,
   getAllProfitRules,
@@ -9,12 +10,29 @@ import {
   clearAllProfitRules
 } from '../../services/rateProfit.service.js'
 
+const isLiveRatesEnabled = () => isSettingEnabled('enable_rates_api', false)
+
+function requireLiveRates(handler) {
+  return async (req, res, next) => {
+    if (!await isLiveRatesEnabled()) {
+      return res.status(403).json({
+        success: false,
+        ok: false,
+        error_code: 'LIVE_RATES_DISABLED',
+        message: 'Live Rates API is disabled in API Settings.'
+      })
+    }
+    return handler(req, res, next)
+  }
+}
+
 /**
  * Get all vendors available on the portal with rate API status
  */
 export const getVendors = async (req, res) => {
   try {
-    const apiVendorsRes = await ratesApiService.getVendors().catch(() => ({ ok: false, vendors: [] }))
+    const liveRatesEnabled = await isLiveRatesEnabled()
+    const apiVendorsRes = liveRatesEnabled ? await ratesApiService.getVendors().catch(() => null) : null
     const apiVendors = (apiVendorsRes && apiVendorsRes.vendors) ? apiVendorsRes.vendors : []
 
     let portalVendors = []
@@ -61,9 +79,9 @@ export const getVendors = async (req, res) => {
         name: 'Pacific Express',
         vendor_code: 'pacific',
         slug: 'pacific',
-        has_rate_sheet: true,
-        is_api_driven: true,
-        source: 'Live Rates API'
+        has_rate_sheet: false,
+        is_api_driven: false,
+        source: 'Portal'
       })
     }
 
@@ -81,15 +99,15 @@ export const getVendors = async (req, res) => {
         vendorMap.set(code, {
           ...pv,
           vendor_code: code,
-          has_rate_sheet: code === 'pacific',
-          is_api_driven: code === 'pacific',
-          source: code === 'pacific' ? 'Live Rates API' : 'Portal'
+          has_rate_sheet: false,
+          is_api_driven: false,
+          source: 'Portal'
         })
       }
     })
 
     const vendors = Array.from(vendorMap.values())
-    return res.json({ success: true, ok: true, vendors, count: vendors.length })
+    return res.json({ success: true, ok: true, vendors, count: vendors.length, live_rates_enabled: liveRatesEnabled })
   } catch (error) {
     console.error('Error fetching vendors:', error)
     return res.status(500).json({ success: false, ok: false, message: error.message })
@@ -99,16 +117,17 @@ export const getVendors = async (req, res) => {
 /**
  * Calculate rate via Live Prince Express Rates API
  */
-export const calculateVendorRate = async (req, res) => {
+export const calculateVendorRate = requireLiveRates(async (req, res) => {
   try {
     const params = { ...(req.body || {}), ...(req.query || {}) }
     const vendor = params.vendor || params.vendor_code || 'pacific'
     const country = params.country || params.receiver_country || ''
     const destination = params.destination || params.destination_variant || params.variant || ''
     const service_code = params.service_code || params.service || ''
-    const weight = params.weight_kg !== undefined ? params.weight_kg : (params.weight || 1)
+    const weight = Number(params.weight_kg ?? params.weight ?? 1)
     const postcode = params.postcode || params.pincode || params.zipcode || params.receiver_pincode || ''
     const state = params.state || params.receiver_state || params.province || ''
+    const town_city = params.town_city || params.locality || params.receiver_city || params.city || ''
 
     if (!country) {
       return res.status(400).json({
@@ -118,7 +137,7 @@ export const calculateVendorRate = async (req, res) => {
       })
     }
 
-    if (!weight || parseFloat(weight) <= 0) {
+    if (!Number.isFinite(weight) || weight <= 0) {
       return res.status(400).json({
         success: false,
         ok: false,
@@ -131,9 +150,10 @@ export const calculateVendorRate = async (req, res) => {
       country,
       destination,
       service_code,
-      weight: parseFloat(weight),
+      weight,
       postcode,
-      state
+      state,
+      town_city
     })
 
     if (!result.success && !result.ok) {
@@ -145,7 +165,7 @@ export const calculateVendorRate = async (req, res) => {
     const profitCalc = await calculateProfitMargin({
       vendor_code: vendor,
       country,
-      weight: parseFloat(weight),
+      weight: result.chargeable_weight,
       base_vendor_cost: baseVendorRate
     })
 
@@ -156,6 +176,7 @@ export const calculateVendorRate = async (req, res) => {
       ...result,
       vendor_rate: finalRateWithProfit, // Populates into shipping_charge on booking form
       final_rate: finalRateWithProfit,
+      calculated_rate: finalRateWithProfit,
       rate_per_kg: ratePerKgWithProfit, // Populates into rate_per_kg on booking form (finalRateWithProfit / weight)
       base_vendor_cost: baseVendorRate,
       base_rate_per_kg: result.rate_per_kg,
@@ -168,14 +189,14 @@ export const calculateVendorRate = async (req, res) => {
     })
   } catch (error) {
     console.error('Rates API calculation error:', error)
-    return res.status(500).json({ success: false, ok: false, message: error.message })
+    return res.status(error.statusCode || 500).json({ success: false, ok: false, message: error.message })
   }
-}
+})
 
 /**
  * Get available services for vendor and country
  */
-export const getServices = async (req, res) => {
+export const getServices = requireLiveRates(async (req, res) => {
   try {
     const vendor = req.query.vendor || req.params.vendorCode || 'pacific'
     const country = req.query.country || ''
@@ -186,12 +207,12 @@ export const getServices = async (req, res) => {
     console.error('Error fetching services:', error)
     return res.status(500).json({ success: false, message: error.message })
   }
-}
+})
 
 /**
  * Get available destination countries for vendor
  */
-export const getCountries = async (req, res) => {
+export const getCountries = requireLiveRates(async (req, res) => {
   try {
     const vendor = req.query.vendor || req.params.vendorCode || 'pacific'
     const data = await ratesApiService.getCountries({ vendor })
@@ -200,12 +221,12 @@ export const getCountries = async (req, res) => {
     console.error('Error fetching countries:', error)
     return res.status(500).json({ success: false, message: error.message })
   }
-}
+})
 
 /**
  * Resolve destination postcode to shipping zone and town/city
  */
-export const resolveZone = async (req, res) => {
+export const resolveZone = requireLiveRates(async (req, res) => {
   try {
     const vendor = req.query.vendor || req.params.vendorCode || 'pacific'
     const country = req.query.country || ''
@@ -225,12 +246,12 @@ export const resolveZone = async (req, res) => {
     console.error('Error resolving zone:', error)
     return res.status(500).json({ ok: false, message: error.message })
   }
-}
+})
 
 /**
  * Get worksheets & column schema
  */
-export const getSheets = async (req, res) => {
+export const getSheets = requireLiveRates(async (req, res) => {
   try {
     const vendor = req.query.vendor || req.params.vendorCode || 'pacific'
     const data = await ratesApiService.getWorksheets({ vendor })
@@ -239,12 +260,12 @@ export const getSheets = async (req, res) => {
     console.error('Error getting worksheets:', error)
     return res.status(500).json({ ok: false, message: error.message })
   }
-}
+})
 
 /**
  * Query rate records / tariff table
  */
-export const queryRates = async (req, res) => {
+export const queryRates = requireLiveRates(async (req, res) => {
   try {
     const data = await ratesApiService.queryRates(req.query)
     return res.json(data)
@@ -252,12 +273,12 @@ export const queryRates = async (req, res) => {
     console.error('Error querying rates:', error)
     return res.status(500).json({ ok: false, message: error.message })
   }
-}
+})
 
 /**
  * Update rate / price record via Rates API
  */
-export const updateRate = async (req, res) => {
+export const updateRate = requireLiveRates(async (req, res) => {
   try {
     const id = req.params.id || req.query.id || req.body?.id
     const data = req.body || {}
@@ -267,14 +288,14 @@ export const updateRate = async (req, res) => {
     console.error('Error updating rate record:', error)
     return res.status(500).json({ ok: false, success: false, message: error.message })
   }
-}
+})
 
 /**
  * Live Sandbox Proxy: Execute custom queries from the Live API Console
  */
-export const sandboxProxy = async (req, res) => {
+export const sandboxProxy = requireLiveRates(async (req, res) => {
   try {
-    const { method, url, headers, body } = req.body || {}
+    const { method, url, body } = req.body || {}
     if (!url) {
       return res.status(400).json({ error: 'Endpoint URL is required' })
     }
@@ -282,25 +303,24 @@ export const sandboxProxy = async (req, res) => {
     const result = await ratesApiService.executeSandboxQuery({
       method: method || 'GET',
       url,
-      headers: headers || {},
       body: body || null
     })
 
     return res.status(result.statusCode || 200).json(result)
   } catch (error) {
     console.error('Sandbox proxy error:', error)
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       error: error.message,
-      statusCode: 500,
+      statusCode: error.statusCode || 500,
       latencyMs: 0
     })
   }
-}
+})
 
 /**
  * Backwards compatibility: Get destinations & services for legacy UI autocomplete
  */
-export const getDestinations = async (req, res) => {
+export const getDestinations = requireLiveRates(async (req, res) => {
   try {
     const vendor = req.params.vendorCode || req.query.vendor || 'pacific'
     const [countriesRes, servicesRes] = await Promise.all([
@@ -316,12 +336,12 @@ export const getDestinations = async (req, res) => {
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message })
   }
-}
+})
 
 /**
  * Backwards compatibility: Sheet Info
  */
-export const getVendorSheetInfo = async (req, res) => {
+export const getVendorSheetInfo = requireLiveRates(async (req, res) => {
   try {
     const vendor = req.params.vendorCode || 'pacific'
     const [sheetsRes, countriesRes] = await Promise.all([
@@ -342,7 +362,7 @@ export const getVendorSheetInfo = async (req, res) => {
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message })
   }
-}
+})
 
 /**
  * Backwards compatibility stubs for file downloads / workbook operations

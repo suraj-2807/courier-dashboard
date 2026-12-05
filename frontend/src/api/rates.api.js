@@ -1,7 +1,5 @@
 import api from './axios'
 
-export const RATES_API_KEY = '2cf1179d5ca5b71b3cc886d36cd6cc1219d51825c70e764c'
-export const RATES_API_BASE_URL = 'https://rates.princeexp.com'
 
 /**
  * 1. Get all vendors with live rate API status

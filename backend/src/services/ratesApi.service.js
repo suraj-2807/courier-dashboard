@@ -2,8 +2,18 @@ import https from 'https'
 import http from 'http'
 import { URL } from 'url'
 
-export const RATES_API_KEY = process.env.RATES_API_KEY || '2cf1179d5ca5b71b3cc886d36cd6cc1219d51825c70e764c'
-export const RATES_API_BASE_URL = process.env.RATES_API_BASE_URL || 'https://rates.princeexp.com'
+function resolveApiUrl(endpointPath) {
+  const base = new URL(process.env.RATES_API_BASE_URL || 'https://rates.princeexp.com')
+  const target = new URL(endpointPath, base)
+  const localTest = process.env.NODE_ENV === 'test' && target.hostname === '127.0.0.1'
+  if (target.origin !== base.origin || !target.pathname.startsWith('/api/') ||
+      target.username || target.password || (target.protocol !== 'https:' && !localTest)) {
+    const error = new Error('Select a Prince Express Rates API endpoint.')
+    error.statusCode = 400
+    throw error
+  }
+  return target
+}
 
 /**
  * Universal HTTP/HTTPS request helper for Rates API
@@ -11,18 +21,19 @@ export const RATES_API_BASE_URL = process.env.RATES_API_BASE_URL || 'https://rat
 function requestRatesApi(endpointPath, options = {}) {
   return new Promise((resolve, reject) => {
     try {
-      const fullUrl = endpointPath.startsWith('http')
-        ? endpointPath
-        : `${RATES_API_BASE_URL}${endpointPath.startsWith('/') ? '' : '/'}${endpointPath}`
-
-      const parsedUrl = new URL(fullUrl)
+      const parsedUrl = resolveApiUrl(endpointPath)
+      const apiKey = process.env.RATES_API_KEY?.trim()
+      if (!apiKey) {
+        const error = new Error('Live Rates API credentials are not configured.')
+        error.statusCode = 503
+        throw error
+      }
       const isHttps = parsedUrl.protocol === 'https:'
       const client = isHttps ? https : http
 
       const headers = {
         'Accept': 'application/json',
-        'X-API-Key': RATES_API_KEY,
-        ...(options.headers || {})
+        'X-API-Key': apiKey
       }
 
       const method = (options.method || 'GET').toUpperCase()
@@ -101,7 +112,8 @@ export async function calculateRate({
   service = '',
   weight = 1,
   postcode = '',
-  state = ''
+  state = '',
+  town_city = ''
 }) {
   const query = new URLSearchParams()
   query.set('vendor', vendor || 'pacific')
@@ -109,30 +121,40 @@ export async function calculateRate({
   if (destination) query.set('destination', String(destination).trim())
   const resolvedService = service_code || serviceCode || service
   if (resolvedService) query.set('service_code', String(resolvedService).trim())
-  query.set('weight_kg', String(weight || 1))
+  query.set('weight_kg', String(weight))
   if (postcode) query.set('postcode', String(postcode).trim())
   if (state) query.set('state', String(state).trim())
+  if (town_city) query.set('town_city', String(town_city).trim())
 
   const endpoint = `/api/calculate.php?${query.toString()}`
   const response = await requestRatesApi(endpoint, { method: 'GET' })
 
   const raw = response.data || {}
+  const townCityOptions = Array.isArray(raw.town_city_options)
+    ? raw.town_city_options.filter(option => typeof option === 'string')
+    : []
 
-  if (response.statusCode >= 400 || (raw.success === false && raw.ok === false)) {
+  if (response.statusCode >= 400 || raw.success === false || raw.ok === false ||
+      (raw.success !== true && raw.ok !== true)) {
     return {
       success: false,
       ok: false,
       message: raw.error || raw.message || `Calculation error (Status ${response.statusCode})`,
+      error_code: raw.error_code || null,
+      town_city_options: townCityOptions,
       vendor: raw.vendor || vendor,
       country: raw.country || country,
       service: raw.service || service_code,
-      actual_weight: raw.actual_weight || weight,
-      raw
+      postcode: raw.postcode || postcode,
+      actual_weight: raw.actual_weight ?? weight
     }
   }
 
-  const finalRate = raw.final_rate !== undefined ? parseFloat(raw.final_rate) : null
-  const chargeableWeight = raw.chargeable_weight !== undefined ? parseFloat(raw.chargeable_weight) : parseFloat(weight)
+  const finalRate = raw.final_rate == null || raw.final_rate === '' ? NaN : Number(raw.final_rate)
+  const chargeableWeight = Number(raw.chargeable_weight ?? weight)
+  if (!Number.isFinite(finalRate) || finalRate < 0 || !Number.isFinite(chargeableWeight) || chargeableWeight <= 0) {
+    return { success: false, ok: false, message: 'The Rates API did not return a valid tariff.' }
+  }
   const baseRate = raw.calculation?.base_rate !== undefined
     ? parseFloat(raw.calculation.base_rate)
     : (finalRate && chargeableWeight ? (finalRate / chargeableWeight) : 0)
@@ -161,6 +183,7 @@ export async function calculateRate({
     postcode: raw.postcode || postcode,
     zone: raw.zone || null,
     town_city: raw.town_city || null,
+    town_city_options: townCityOptions,
     remote_status: raw.remote_status || 'NONE',
     is_remote: raw.is_remote !== undefined ? raw.is_remote : (raw.remote_status === 'YES' || raw.remote_status === 'BOTH'),
     duty_paid: raw.duty_paid || null,
@@ -261,7 +284,6 @@ export async function updateRateRecord(id, data = {}) {
   const endpoint = `/api/rates.php?${query.toString()}`
   const response = await requestRatesApi(endpoint, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
     body: data
   })
   return response.data
@@ -273,13 +295,11 @@ export async function updateRateRecord(id, data = {}) {
 export async function executeSandboxQuery({
   method = 'GET',
   url,
-  headers = {},
   body = null
 }) {
   const startTime = Date.now()
   const response = await requestRatesApi(url, {
     method,
-    headers,
     body
   })
   const latencyMs = Date.now() - startTime
