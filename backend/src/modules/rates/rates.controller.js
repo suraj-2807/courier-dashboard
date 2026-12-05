@@ -201,7 +201,8 @@ export const getServices = requireLiveRates(async (req, res) => {
     const vendor = req.query.vendor || req.params.vendorCode || 'pacific'
     const country = req.query.country || ''
     const destination = req.query.destination || ''
-    const data = await ratesApiService.getServices({ vendor, country, destination })
+    const postcode = req.query.postcode || ''
+    const data = await ratesApiService.getServices({ vendor, country, destination, postcode })
     return res.json(data)
   } catch (error) {
     console.error('Error fetching services:', error)

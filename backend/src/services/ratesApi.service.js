@@ -100,6 +100,16 @@ function requestRatesApi(endpointPath, options = {}) {
   })
 }
 
+const pacificCountryNames = new Map([
+  ['KE', 'Kenya'], ['TZ', 'Tanzania'], ['ZM', 'Zambia'], ['MY', 'Malaysia']
+])
+
+export function pacificRateCountry(vendor, country) {
+  const value = String(country || '').trim()
+  if (String(vendor).toLowerCase().trim() !== 'pacific') return value
+  return pacificCountryNames.get(value.toUpperCase()) ?? value
+}
+
 /**
  * 1. Calculate Shipping Rate via /api/calculate.php
  */
@@ -117,7 +127,7 @@ export async function calculateRate({
 }) {
   const query = new URLSearchParams()
   query.set('vendor', vendor || 'pacific')
-  if (country) query.set('country', String(country).trim())
+  if (country) query.set('country', pacificRateCountry(vendor, country))
   if (destination) query.set('destination', String(destination).trim())
   const resolvedService = service_code || serviceCode || service
   if (resolvedService) query.set('service_code', String(resolvedService).trim())
@@ -194,11 +204,12 @@ export async function calculateRate({
 /**
  * 2. Get available services for vendor and optional country
  */
-export async function getServices({ vendor = 'pacific', country = '', destination = '' } = {}) {
+export async function getServices({ vendor = 'pacific', country = '', destination = '', postcode = '' } = {}) {
   const query = new URLSearchParams()
   query.set('vendor', vendor || 'pacific')
-  if (country) query.set('country', String(country).trim())
+  if (country) query.set('country', pacificRateCountry(vendor, country))
   if (destination) query.set('destination', String(destination).trim())
+  if (postcode) query.set('postcode', String(postcode).trim())
 
   const endpoint = `/api/services.php?${query.toString()}`
   const response = await requestRatesApi(endpoint)
