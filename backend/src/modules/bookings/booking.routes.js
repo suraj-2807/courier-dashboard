@@ -4,6 +4,7 @@ import path from 'path'
 import fs from 'fs'
 import authMiddleware from '../../middlewares/auth.middleware.js'
 import { presentTracking } from '../tracking/trackingPresentation.js'
+import { getVendorArtifacts, downloadVendorArtifact } from './vendorArtifacts.controller.js'
 
 import {
   createBooking,
@@ -92,6 +93,8 @@ router.post('/:id/clone', authMiddleware, cloneBooking)
 router.get('/', authMiddleware, getBookings)
 router.get('/:id', authMiddleware, presentTracking, getBookingById)
 router.get('/:id/vendor-document', authMiddleware, getVendorDocument)
+router.get('/:id/vendor-artifacts', authMiddleware, getVendorArtifacts)
+router.get('/:id/vendor-artifacts/:documentId', authMiddleware, downloadVendorArtifact)
 router.get('/:id/invoice-pdf', authMiddleware, getInvoicePdf)
 router.get('/:id/bill-pdf', authMiddleware, getWaybillPdf)
 router.get('/:id/labels-pdf', authMiddleware, getBoxLabelsPdf)

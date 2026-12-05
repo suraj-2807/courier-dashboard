@@ -160,6 +160,16 @@ CREATE INDEX idx_shipments_order_id ON shipments(order_id);
 CREATE INDEX idx_shipments_vendor_config ON shipments(vendor_config_id);
 CREATE INDEX idx_shipments_created_at ON shipments(created_at);
 
+CREATE TABLE IF NOT EXISTS shipment_vendor_printouts (
+  shipment_id INT NOT NULL,
+  vendor_config_id INT NOT NULL,
+  vendor_awb_number VARCHAR(255) NOT NULL,
+  response_json LONGTEXT NOT NULL,
+  fetched_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (shipment_id, vendor_config_id, vendor_awb_number),
+  FOREIGN KEY (shipment_id) REFERENCES shipments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ── 7. Tracking Events ──
 CREATE TABLE IF NOT EXISTS tracking_events (
   id INT AUTO_INCREMENT PRIMARY KEY,

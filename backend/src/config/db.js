@@ -342,6 +342,21 @@ export async function initializeDb() {
       console.error('Vendor API config migration failed:', vendorMigErr.message)
     }
 
+    // Cache carrier PrintAWB responses separately from original shipment responses.
+    try {
+      await execute(`CREATE TABLE IF NOT EXISTS shipment_vendor_printouts (
+        shipment_id INT NOT NULL,
+        vendor_config_id INT NOT NULL,
+        vendor_awb_number VARCHAR(255) NOT NULL,
+        response_json LONGTEXT NOT NULL,
+        fetched_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (shipment_id, vendor_config_id, vendor_awb_number),
+        FOREIGN KEY (shipment_id) REFERENCES shipments(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)
+    } catch (error) {
+      console.error('Vendor printout migration failed:', error.message)
+    }
+
     // ── Booking Requests table (customer → admin approval flow) ──
     try {
       await execute(`CREATE TABLE IF NOT EXISTS booking_requests (

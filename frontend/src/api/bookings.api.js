@@ -11,6 +11,10 @@ export const bookingsApi = {
   downloadWaybill: (id) => api.get(`/bookings/${id}/bill-pdf`, { responseType: 'blob' }),
   downloadBoxLabels: (id) => api.get(`/bookings/${id}/labels-pdf`, { responseType: 'blob' }),
   getVendorDocument: (id, params) => api.get(`/bookings/${id}/vendor-document`, { params, responseType: 'blob' }),
+  getVendorArtifacts: (id, refresh = false) =>
+    api.get(`/bookings/${id}/vendor-artifacts`, { params: refresh ? { refresh: '1' } : undefined }).then(res => res.data),
+  downloadVendorArtifact: (id, documentId) =>
+    api.get(`/bookings/${id}/vendor-artifacts/${documentId}`, { responseType: 'blob' }),
   updateStatus: (id, data) => api.patch(`/bookings/${id}/status`, data),
   updateBilling: (id, data) => api.patch(`/bookings/${id}/billing`, data),
   syncTracking: (ids) => api.post('/bookings/sync-tracking', { ids: Array.isArray(ids) ? ids : (ids ? [ids] : undefined) }),
