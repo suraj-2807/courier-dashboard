@@ -675,7 +675,7 @@ export default function NewBookingPage() {
     queryFn: systemSettingsApi.getAll
   })
   const allowPostPushEdit = sysSettingsData?.settings?.allow_post_push_billing_edit !== false
-  const isRatesApiEnabled = sysSettingsData?.settings?.enable_rates_api !== false
+  const isRatesApiEnabled = sysSettingsData?.settings?.enable_rates_api === true
 
   const isLocked = !!editBookingData?.is_locked
   const isGeneralLocked = isLocked
@@ -1249,6 +1249,17 @@ export default function NewBookingPage() {
   const [apiRateError, setApiRateError] = useState(null)
   const [rateSheetLoading, setRateSheetLoading] = useState(false)
   const [showCalculationBreakdown, setShowCalculationBreakdown] = useState(false)
+  const rateRequest = useRef(0)
+
+  useEffect(() => {
+    if (!isRatesApiEnabled) {
+      rateRequest.current += 1
+      setTakeRateFromSheet(false)
+      setRateSheetLoading(false)
+      setRateSheetResult(null)
+      setApiRateError(null)
+    }
+  }, [isRatesApiEnabled])
 
   // Fetch rate from live Rates API helper
   const fetchRateFromSheet = async (showToast = false) => {
@@ -1279,7 +1290,9 @@ export default function NewBookingPage() {
 
     const vendorCode = selectedVendor?.vendor_code || (isPacificVendor ? 'pacific' : (selectedVendor?.name?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'pacific'))
 
+    const requestId = ++rateRequest.current
     setRateSheetLoading(true)
+    setRateSheetResult(null)
     setApiRateError(null)
     try {
       const res = await calculateVendorRate({
@@ -1289,9 +1302,11 @@ export default function NewBookingPage() {
         destination_variant: selectedDestinationVariant || form.destination_variant || '',
         service_code: form.service_code || '',
         weight: chgWt,
-        postcode: form.receiver_pincode || form.receiver_state || '',
-        state: form.receiver_state || form.receiver_pincode || ''
+        postcode: form.receiver_pincode || '',
+        state: form.receiver_state || '',
+        town_city: form.receiver_city || ''
       })
+      if (requestId !== rateRequest.current) return
       if (res && res.success && res.vendor_rate !== undefined) {
         setRateSheetResult(res)
         setApiRateError(null)
@@ -1315,13 +1330,14 @@ export default function NewBookingPage() {
         }
       }
     } catch (err) {
+      if (requestId !== rateRequest.current) return
       const errMsg = err.response?.data?.message || err.response?.data?.error || err.message || 'Failed to fetch rate from Rates API'
       setApiRateError(errMsg)
       if (showToast) {
         toast.error(`${errMsg}. You can enter custom rates below.`)
       }
     } finally {
-      setRateSheetLoading(false)
+      if (requestId === rateRequest.current) setRateSheetLoading(false)
     }
   }
 
@@ -1349,6 +1365,7 @@ export default function NewBookingPage() {
     form.service_code,
     form.receiver_state,
     form.receiver_pincode,
+    form.receiver_city,
     finalChargeableWeight,
     form.chargeable_weight,
     form.weight

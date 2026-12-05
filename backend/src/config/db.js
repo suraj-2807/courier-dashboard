@@ -674,7 +674,7 @@ export async function initializeDb() {
         ],
         [
           'enable_rates_api',
-          'true',
+          'false',
           'Enable live Rates API for automatic shipping rate calculation and vendor destination country services'
         ]
       ]

@@ -1,6 +1,8 @@
 import { query, execute } from '../../config/db.js'
 import { queryRemote } from '../../services/remoteCustomer.service.js'
 
+const asEnabled = value => ['true', '1', 'yes'].includes(String(value).toLowerCase().trim())
+
 /**
  * Get all system settings as a key-value object.
  */
@@ -13,7 +15,7 @@ export async function getSystemSettings(req, res) {
       let val = r.setting_value
       if (val === 'true') val = true
       else if (val === 'false') val = false
-      settings[r.setting_key] = val
+      settings[r.setting_key] = r.setting_key === 'enable_rates_api' ? asEnabled(val) : val
     }
     return res.json({
       success: true,
@@ -93,7 +95,7 @@ export async function updateSystemSettings(req, res) {
       let val = r.setting_value
       if (val === 'true') val = true
       else if (val === 'false') val = false
-      settings[r.setting_key] = val
+      settings[r.setting_key] = r.setting_key === 'enable_rates_api' ? asEnabled(val) : val
     }
 
     return res.json({
@@ -114,8 +116,7 @@ export async function isSettingEnabled(key, defaultValue = false) {
   try {
     const rows = await query('SELECT setting_value FROM system_settings WHERE setting_key = ? LIMIT 1', [key])
     if (rows.length === 0) return defaultValue
-    const val = String(rows[0].setting_value).toLowerCase().trim()
-    return val === 'true' || val === '1' || val === 'yes'
+    return asEnabled(rows[0].setting_value)
   } catch (err) {
     console.error(`Error checking setting ${key}:`, err.message)
     return defaultValue

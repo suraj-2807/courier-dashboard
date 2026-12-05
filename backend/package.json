@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "nodemon index.js",
     "start": "node index.js",
-    "postinstall": "npm --prefix ../frontend ci --include=dev && npm --prefix ../frontend run build"
+    "postinstall": "node scripts/build-frontend.js"
   },
   "keywords": [],
   "author": "",

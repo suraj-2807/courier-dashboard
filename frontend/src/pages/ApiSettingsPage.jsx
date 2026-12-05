@@ -1125,11 +1125,11 @@ export default function ApiSettingsPage() {
                     fontWeight: 700,
                     padding: '2px 8px',
                     borderRadius: '6px',
-                    background: systemSettings.enable_rates_api !== false ? '#ecfdf5' : '#fef2f2',
-                    color: systemSettings.enable_rates_api !== false ? '#059669' : '#dc2626',
-                    border: `1px solid ${systemSettings.enable_rates_api !== false ? '#a7f3d0' : '#fecaca'}`
+                    background: systemSettings.enable_rates_api === true ? '#ecfdf5' : '#fef2f2',
+                    color: systemSettings.enable_rates_api === true ? '#059669' : '#dc2626',
+                    border: `1px solid ${systemSettings.enable_rates_api === true ? '#a7f3d0' : '#fecaca'}`
                   }}>
-                    {systemSettings.enable_rates_api !== false ? 'ENABLED (DEFAULT)' : 'DISABLED'}
+                    {systemSettings.enable_rates_api === true ? 'ENABLED' : 'DISABLED'}
                   </span>
                 </div>
                 <p style={{ fontSize: '12px', color: 'var(--color-text-secondary)', marginTop: '4px', lineHeight: 1.5 }}>
@@ -1141,7 +1141,7 @@ export default function ApiSettingsPage() {
             {/* Rates API Toggle Button */}
             <button
               onClick={() => {
-                const currentVal = systemSettings.enable_rates_api !== false
+                const currentVal = systemSettings.enable_rates_api === true
                 const newVal = !currentVal
                 updateSysSettingsMutation.mutate({
                   key: 'enable_rates_api',
@@ -1157,12 +1157,12 @@ export default function ApiSettingsPage() {
                 fontSize: '12px', fontWeight: 700,
                 cursor: 'pointer',
                 transition: 'all 0.2s',
-                border: systemSettings.enable_rates_api !== false ? '1px solid #10b981' : '1px solid var(--color-border)',
-                background: systemSettings.enable_rates_api !== false ? '#10b981' : 'var(--color-surface-alt)',
-                color: systemSettings.enable_rates_api !== false ? '#ffffff' : 'var(--color-text-secondary)'
+                border: systemSettings.enable_rates_api === true ? '1px solid #10b981' : '1px solid var(--color-border)',
+                background: systemSettings.enable_rates_api === true ? '#10b981' : 'var(--color-surface-alt)',
+                color: systemSettings.enable_rates_api === true ? '#ffffff' : 'var(--color-text-secondary)'
               }}
             >
-              {systemSettings.enable_rates_api !== false ? (
+              {systemSettings.enable_rates_api === true ? (
                 <>
                   <ToggleRight style={{ width: '18px', height: '18px' }} />
                   Enabled
