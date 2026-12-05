@@ -52,7 +52,8 @@ import StatusBadge from '../components/ui/StatusBadge'
 import { formatCurrency, formatDate, formatDateTime } from '../utils/formatters'
 import toast from 'react-hot-toast'
 import { systemSettingsApi } from '../api/systemSettings.api'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import VendorDocuments from '../components/bookings/VendorDocuments'
 import { openVendorDocument, openPdfRequest } from '../utils/openVendorDocument'
 
 // ─── Progress Stage Definitions ─────────────────────────────────────
@@ -82,6 +83,21 @@ export default function BookingDetailPage() {
   const booking = data?.booking
   const pushToApiMutation = usePushBookingToApi()
   const setManualAwbMutation = useSetManualVendorAwb()
+
+  const queryClient = useQueryClient()
+  const vendorArtifactsKey = ['booking-vendor-artifacts', booking?.id, booking?.vendor_config_id, booking?.vendor_awb_number]
+  const { data: vendorArtifacts } = useQuery({
+    queryKey: vendorArtifactsKey,
+    queryFn: () => bookingsApi.getVendorArtifacts(booking.id),
+    enabled: Boolean(booking?.id && (booking.vendor_awb_number || booking.vendor_raw_response)),
+    staleTime: 60_000,
+    retry: false
+  })
+  const refreshVendorArtifacts = useMutation({
+    mutationFn: ({ bookingId }) => bookingsApi.getVendorArtifacts(bookingId, true),
+    onSuccess: (result, { key }) => queryClient.setQueryData(key, result),
+    onError: () => toast.error('Could not refresh vendor documents.')
+  })
 
   const handleBack = () => {
     navigate('/bookings')
@@ -510,8 +526,25 @@ export default function BookingDetailPage() {
               </div>
             )}
 
-            {/* Secondary Carrier / Forwarding AWB (e.g. UPS / FedEx / Carrier AWB 2) */}
-            {(booking.vendor_awb_number_2 || booking.forwarding_no || (liveTracking?.shipmentInfo?.vendorAwbNo && liveTracking.shipmentInfo.vendorAwbNo !== booking.vendor_awb_number)) && (() => {
+            {vendorArtifacts?.forwarding?.length > 0 ? vendorArtifacts.forwarding.map(({ slot, number }) => (
+              <div key={slot} className="flex items-center gap-1.5 bg-amber-50 border border-amber-300 px-3 py-1.5 rounded-lg">
+                <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">
+                  Forwarding No. {slot}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(number)
+                    toast.success('Forwarding number copied')
+                  }}
+                  className="inline-flex items-center gap-1.5 text-[13px] font-mono font-extrabold text-amber-900 hover:underline cursor-pointer"
+                  aria-label={`Copy forwarding number ${slot}: ${number}`}
+                >
+                  {number}
+                  <Copy className="w-3.5 h-3.5 text-amber-600" />
+                </button>
+              </div>
+            )) : (booking.vendor_awb_number_2 || booking.forwarding_no || (liveTracking?.shipmentInfo?.vendorAwbNo && liveTracking.shipmentInfo.vendorAwbNo !== booking.vendor_awb_number)) && (() => {
               const rawFwd = booking.vendor_awb_number_2 || booking.forwarding_no || liveTracking?.shipmentInfo?.vendorAwbNo
               const formattedFwd = parseForwardingNumbers(rawFwd).join('\n')
               const carrier = booking.secondary_carrier || liveTracking?.shipmentInfo?.secondaryCarrier || (/^1Z/i.test(rawFwd || '') ? 'UPS' : 'Forwarding')
@@ -688,6 +721,13 @@ export default function BookingDetailPage() {
           </button>
         </div>
       </div>
+
+      <VendorDocuments
+        bookingId={booking.id}
+        artifacts={vendorArtifacts}
+        onRefresh={() => refreshVendorArtifacts.mutate({ bookingId: booking.id, key: vendorArtifactsKey })}
+        refreshing={refreshVendorArtifacts.isPending}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Left: Shipment Info + Vendor Response + People */}
