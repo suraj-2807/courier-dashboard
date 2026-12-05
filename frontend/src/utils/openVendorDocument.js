@@ -59,27 +59,57 @@ export function openPdfBlob(blobData, filename = 'document.pdf') {
   }
 }
 
-export async function openPdfRequest(request, filename = 'document.pdf') {
-  const pdfTab = window.open('', '_blank')
+async function openDocumentRequest(request, filename, mime, allowDownload) {
+  const previewTab = window.open('', '_blank')
   try {
     const response = await request
     const blob = response.data instanceof Blob
       ? response.data
-      : new Blob([response.data], { type: 'application/pdf' })
-    const signature = await blob.slice(0, 5).text()
-    if (signature !== '%PDF-') {
-      throw new Error('The server response was not a PDF document')
+      : new Blob([response.data], { type: mime })
+    if (mime === 'application/pdf') {
+      if (await blob.slice(0, 5).text() !== '%PDF-') throw new Error('The server response was not a PDF document')
+    } else if (!['image/png', 'image/jpeg', 'text/plain'].includes(mime) ||
+               blob.type.split(';')[0] !== mime || blob.size === 0) {
+      throw new Error('The server response was not a supported document')
     }
 
-    if (!pdfTab) return openPdfBlob(blob, filename)
+    if (!previewTab) {
+      if (allowDownload) return openPdfBlob(blob, filename)
+      throw new Error('Allow pop-ups to preview the vendor document.')
+    }
 
+    previewTab.opener = null
     const blobUrl = window.URL.createObjectURL(blob)
-    pdfTab.location.replace(blobUrl)
+    previewTab.location.replace(blobUrl)
     setTimeout(() => window.URL.revokeObjectURL(blobUrl), 120000)
     return true
   } catch (error) {
-    if (pdfTab && !pdfTab.closed) pdfTab.close()
+    if (previewTab && !previewTab.closed) previewTab.close()
     throw error
+  }
+}
+
+export function openPdfRequest(request, filename = 'document.pdf') {
+  return openDocumentRequest(request, filename, 'application/pdf', true)
+}
+
+export async function openBookingVendorArtifact(bookingId, file) {
+  try {
+    if (file.url) {
+      const { protocol } = new URL(file.url)
+      if (protocol !== 'https:') return false
+      const previewTab = window.open('', '_blank')
+      if (!previewTab) throw new Error('Allow pop-ups to preview the vendor document.')
+      previewTab.opener = null
+      previewTab.location.replace(file.url)
+      return true
+    }
+    return await openDocumentRequest(
+      bookingsApi.getVendorArtifact(bookingId, file.id), file.filename, file.mime || 'application/pdf', false
+    )
+  } catch (error) {
+    toast.error(error.message?.startsWith('Allow pop-ups') ? error.message : 'Could not open the vendor document.')
+    return false
   }
 }
 

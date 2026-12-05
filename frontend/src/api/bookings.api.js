@@ -13,7 +13,7 @@ export const bookingsApi = {
   getVendorDocument: (id, params) => api.get(`/bookings/${id}/vendor-document`, { params, responseType: 'blob' }),
   getVendorArtifacts: (id, refresh = false) =>
     api.get(`/bookings/${id}/vendor-artifacts`, { params: refresh ? { refresh: '1' } : undefined }).then(res => res.data),
-  downloadVendorArtifact: (id, documentId) =>
+  getVendorArtifact: (id, documentId) =>
     api.get(`/bookings/${id}/vendor-artifacts/${documentId}`, { responseType: 'blob' }),
   updateStatus: (id, data) => api.patch(`/bookings/${id}/status`, data),
   updateBilling: (id, data) => api.patch(`/bookings/${id}/billing`, data),

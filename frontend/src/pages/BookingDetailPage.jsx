@@ -53,8 +53,9 @@ import { formatCurrency, formatDate, formatDateTime } from '../utils/formatters'
 import toast from 'react-hot-toast'
 import { systemSettingsApi } from '../api/systemSettings.api'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import VendorDocuments from '../components/bookings/VendorDocuments'
-import { openVendorDocument, openPdfRequest } from '../utils/openVendorDocument'
+import AdditionalDocButton from '../components/bookings/AdditionalDocButton'
+import { bookingDocumentActions, hasVendorForwardingDetails, mergeBookingForwarding } from '../utils/bookingVendorArtifacts'
+import { openBookingVendorArtifact, openVendorDocument, openPdfRequest } from '../utils/openVendorDocument'
 
 // ─── Progress Stage Definitions ─────────────────────────────────────
 const STAGES = [
@@ -86,7 +87,7 @@ export default function BookingDetailPage() {
 
   const queryClient = useQueryClient()
   const vendorArtifactsKey = ['booking-vendor-artifacts', booking?.id, booking?.vendor_config_id, booking?.vendor_awb_number]
-  const { data: vendorArtifacts } = useQuery({
+  const { data: vendorArtifacts, isFetching: checkingVendorArtifacts } = useQuery({
     queryKey: vendorArtifactsKey,
     queryFn: () => bookingsApi.getVendorArtifacts(booking.id),
     enabled: Boolean(booking?.id && (booking.vendor_awb_number || booking.vendor_raw_response)),
@@ -95,7 +96,10 @@ export default function BookingDetailPage() {
   })
   const refreshVendorArtifacts = useMutation({
     mutationFn: ({ bookingId }) => bookingsApi.getVendorArtifacts(bookingId, true),
-    onSuccess: (result, { key }) => queryClient.setQueryData(key, result),
+    onSuccess: (result, { key }) => {
+      queryClient.setQueryData(key, result)
+      if (result.warning) toast.error(result.warning)
+    },
     onError: () => toast.error('Could not refresh vendor documents.')
   })
 
@@ -220,13 +224,16 @@ export default function BookingDetailPage() {
 
   // Live vendor tracking hook
   const awbToTrack = booking?.vendor_awb_number || booking?.tracking_number || ''
-  const vendorCodeToTrack = booking?.vendor_code || booking?.vendor_api_configs?.vendor_code || booking?.courier_providers?.code || ''
+  const integrationCode = booking?.vendor_api_configs?.vendor_code || booking?.vac_vendor_code
+  const showsVendorForwarding = hasVendorForwardingDetails(integrationCode || booking?.vendor_code, booking?.vendor_api_configs?.name)
+  const vendorCodeToTrack = (showsVendorForwarding && integrationCode) ||
+    booking?.vendor_code || integrationCode || booking?.courier_providers?.code || ''
   const {
     data: liveData,
     isLoading: isLiveLoading,
     isRefetching: isLiveRefetching,
     refetch: refetchLiveTracking
-  } = useLiveTracking(awbToTrack, vendorCodeToTrack)
+  } = useLiveTracking(awbToTrack, vendorCodeToTrack, showsVendorForwarding)
 
   const liveTracking = liveData?.tracking
 
@@ -350,6 +357,17 @@ export default function BookingDetailPage() {
   const courier = booking.courier_providers
   const vendorConfig = booking.vendor_api_configs
   const events = booking.tracking_events || []
+  const documentActions = bookingDocumentActions(vendorArtifacts?.documents)
+  const fallbackNumbers = showsVendorForwarding
+    ? [booking.vendor_awb_number_2, booking.forwarding_no, liveTracking?.shipmentInfo?.vendorAwbNo]
+      .flatMap(value => parseForwardingNumbers(String(value || '')))
+    : []
+  const forwardingSlots = mergeBookingForwarding(
+    vendorArtifacts?.forwarding,
+    liveTracking?.shipmentInfo?.forwardingNumbers,
+    fallbackNumbers,
+    [booking.vendor_awb_number, booking.tracking_number, liveTracking?.shipmentInfo?.awbNo]
+  )
 
   // 1. Official Shipping Bill (Ours - Dollar icon)
   const handleOpenOurBill = async () => {
@@ -377,17 +395,23 @@ export default function BookingDetailPage() {
 
   // 2. Vendor Invoice (File icon)
   const handleOpenVendorInvoice = async () => {
-    await openVendorDocument(booking, 'vendor_invoice')
+    const file = documentActions.invoice
+    if (file) await openBookingVendorArtifact(booking.id, file)
+    else await openVendorDocument(booking, 'vendor_invoice')
   }
 
   // 3. Vendor Shipper Copy / Vendor Bill (Download icon)
   const handleOpenVendorShipperCopy = async () => {
-    await openVendorDocument(booking, 'vendor_shipper_copy')
+    const file = documentActions.awb
+    if (file) await openBookingVendorArtifact(booking.id, file)
+    else await openVendorDocument(booking, 'vendor_shipper_copy')
   }
 
   // 4. Vendor Box Labels (Box icon)
   const handleOpenVendorLabels = async () => {
-    await openVendorDocument(booking, 'vendor_box_label')
+    const file = documentActions.label
+    if (file) await openBookingVendorArtifact(booking.id, file)
+    else await openVendorDocument(booking, 'vendor_box_label')
   }
 
   // 5. Our Prince Box / Thermal Label (Tag icon)
@@ -526,7 +550,7 @@ export default function BookingDetailPage() {
               </div>
             )}
 
-            {vendorArtifacts?.forwarding?.length > 0 ? vendorArtifacts.forwarding.map(({ slot, number }) => (
+            {forwardingSlots.length > 0 ? forwardingSlots.map(({ slot, number }) => (
               <div key={slot} className="flex items-center gap-1.5 bg-amber-50 border border-amber-300 px-3 py-1.5 rounded-lg">
                 <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">
                   Forwarding No. {slot}
@@ -643,6 +667,13 @@ export default function BookingDetailPage() {
             Vendor Label
           </button>
 
+          <AdditionalDocButton
+            bookingId={booking.id}
+            files={documentActions.additional}
+            checking={checkingVendorArtifacts}
+            visible={showsVendorForwarding && Boolean(booking.vendor_awb_number)}
+          />
+
           {/* 5. Our Prince Box Label (Tag icon) */}
           <button
             onClick={handleOpenPrinceLabel}
@@ -707,27 +738,23 @@ export default function BookingDetailPage() {
             onClick={async () => {
               const toastId = toast.loading('Pushing live tracking sync to carrier API...')
               try {
-                await Promise.all([refetch(), refetchLiveTracking()])
+                const refreshDocuments = vendorArtifacts?.canRefresh
+                  ? refreshVendorArtifacts.mutateAsync({ bookingId: booking.id, key: vendorArtifactsKey }).catch(() => {})
+                  : null
+                await Promise.all([refetch(), refetchLiveTracking(), refreshDocuments])
                 toast.success('Live tracking & shipment updated!', { id: toastId })
               } catch {
                 toast.error('Failed to sync live tracking', { id: toastId })
               }
             }}
-            disabled={isLiveRefetching}
+            disabled={isLiveRefetching || refreshVendorArtifacts.isPending}
             className="inline-flex items-center gap-2 px-3.5 py-2 border border-border rounded-xl text-[12px] font-bold text-text-secondary hover:bg-surface-hover transition-colors cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLiveRefetching ? 'animate-spin' : ''}`} />
-            {isLiveRefetching ? 'Syncing...' : 'Refresh'}
+            <RefreshCw className={`w-3.5 h-3.5 ${isLiveRefetching || refreshVendorArtifacts.isPending ? 'animate-spin' : ''}`} />
+            {isLiveRefetching || refreshVendorArtifacts.isPending ? 'Syncing...' : 'Refresh'}
           </button>
         </div>
       </div>
-
-      <VendorDocuments
-        bookingId={booking.id}
-        artifacts={vendorArtifacts}
-        onRefresh={() => refreshVendorArtifacts.mutate({ bookingId: booking.id, key: vendorArtifactsKey })}
-        refreshing={refreshVendorArtifacts.isPending}
-      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Left: Shipment Info + Vendor Response + People */}
