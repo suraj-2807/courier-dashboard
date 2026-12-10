@@ -1,3 +1,4 @@
+import { isPaceVendor } from '../../courierAdapters/PaceAdapter.js'
 import { query } from '../../config/db.js'
 import { newestTrackingEventFirst } from './trackingEventTime.js'
 
@@ -19,28 +20,53 @@ export function formatOriginTime(epochSeconds) {
   return { date: originDate.format(date), time: originTime.format(date), eventTime: date.toISOString() }
 }
 
-export async function readOriginTracking({ shipmentId, awb, includeVendorAwb = false }) {
+export async function readOriginTracking({ shipmentId, awb, includeVendorAwb = false, paceOnly = false }) {
   const byId = shipmentId != null
-  const awbMatch = includeVendorAwb ? 's.tracking_number = ? OR s.order_id = ? OR s.vendor_awb_number = ?'
+  const matchVendorAwb = includeVendorAwb || paceOnly
+  const awbMatch = matchVendorAwb ? 's.tracking_number = ? OR s.order_id = ? OR s.vendor_awb_number = ?'
     : 's.tracking_number = ? OR s.order_id = ?'
-  const awbParams = includeVendorAwb ? [awb, awb, awb] : [awb, awb]
-  const priority = byId ? '' : 'ORDER BY CASE WHEN s.tracking_number = ? THEN 0 WHEN s.order_id = ? THEN 1 ELSE 2 END, s.id DESC'
+  const awbParams = matchVendorAwb ? [awb, awb, awb] : [awb, awb]
+  const priority = paceOnly
+    ? 'CASE WHEN s.vendor_awb_number = ? THEN 0 WHEN s.tracking_number = ? THEN 1 ELSE 2 END'
+    : 'CASE WHEN s.tracking_number = ? THEN 0 WHEN s.order_id = ? THEN 1 ELSE 2 END'
+  const paceMatch = paceOnly ? `AND (LOWER(s.vendor_code) = 'pace' OR EXISTS (
+    SELECT 1 FROM vendor_api_configs vac WHERE vac.id = s.vendor_config_id AND LOWER(vac.vendor_code) = 'pace'
+  ))` : ''
   const [row] = await query(
     `SELECT UNIX_TIMESTAMP(s.created_at) AS booked_at,
             COALESCE(UNIX_TIMESTAMP(s.pushed_at),
               (SELECT MAX(UNIX_TIMESTAMP(t.event_time))
                FROM tracking_events t WHERE t.shipment_id = s.id AND t.status = ?)) AS dispatched_at
+            ${paceOnly ? `, COALESCE(NULLIF(s.sender_city, ''),
+              (SELECT NULLIF(sender.city, '') FROM senders sender WHERE sender.id = s.sender_id)) AS origin_city` : ''}
      FROM shipments s
      WHERE ${byId ? 's.id = ?' : `(${awbMatch}) AND COALESCE(s.is_trashed, 0) = 0`}
-     ${priority}
+     ${paceMatch}
+     ${byId ? '' : `ORDER BY ${priority}, s.id DESC`}
      LIMIT 1`,
     [DISPATCHED_STATUS, ...(byId ? [shipmentId] : [...awbParams, awb, awb])]
   )
   if (!row) return null
   return {
     booked: formatOriginTime(row.booked_at),
-    dispatched: formatOriginTime(row.dispatched_at)
+    dispatched: formatOriginTime(row.dispatched_at),
+    ...(paceOnly && { city: row.origin_city })
   }
+}
+
+function addPaceOriginEvents(events, origin) {
+  const carrierEvents = events.filter(event => {
+    const status = String(event.status || event.activity || '').trim()
+    return status !== BOOKED_STATUS && status !== DISPATCHED_STATUS &&
+      !(origin.booked && /^shipment booked$/i.test(status))
+  })
+  const location = origin.city?.trim().toUpperCase()
+  const atOrigin = name => location ? `${location}, INDIA (${name})` : name
+  return [
+    ...carrierEvents,
+    { status: DISPATCHED_STATUS, location: atOrigin('PRINCE EXPRESS HUB') },
+    { status: BOOKED_STATUS, location: atOrigin('PRINCE EXPRESS') }
+  ]
 }
 
 export async function recordedTrackingTimes(req, res, next) {
@@ -51,7 +77,8 @@ export async function recordedTrackingTimes(req, res, next) {
     return next()
   }
 
-  const origin = await readOriginTracking({ awb, includeVendorAwb: !originOnly }).catch(error => {
+  const paceOnly = !originOnly && isPaceVendor(null, req.query.vendor_code)
+  const origin = await readOriginTracking({ awb, includeVendorAwb: !originOnly, paceOnly }).catch(error => {
     console.error('Tracking timestamp lookup failed:', error.message)
     return null
   })
@@ -65,7 +92,10 @@ export async function recordedTrackingTimes(req, res, next) {
   res.json = body => {
     const tracking = body?.tracking
     if (body?.success && Array.isArray(tracking?.events)) {
-      const events = tracking.events.flatMap(event => {
+      const sourceEvents = paceOnly && tracking.vendorCode === 'pace'
+        ? addPaceOriginEvents(tracking.events, origin)
+        : tracking.events
+      const events = sourceEvents.flatMap(event => {
         const status = event.status || event.activity
         if (status !== BOOKED_STATUS && status !== DISPATCHED_STATUS) return [event]
         const timestamp = status === BOOKED_STATUS ? origin.booked : origin.dispatched
