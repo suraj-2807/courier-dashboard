@@ -27,6 +27,15 @@ const cases = [
   }
 ].map((entry, i) => ({ ...entry, id: i + 1, awb: `CARRIER-${i + 1}` }))
 
+const paceAwb = cases[1].awb
+const paceOrigin = {
+  booked_at: Date.parse('2026-12-09T12:40:00Z') / 1000,
+  dispatched_at: Date.parse('2026-12-09T12:41:00Z') / 1000,
+  origin_city: 'Surat'
+}
+const carrierOnlyPaceAwb = 'PACE-CARRIER-ONLY'
+const paceAwbWithoutDispatch = 'PACE-WITHOUT-DISPATCH'
+
 const config = ({ id, vendor, endpoint }) => ({
   id, name: vendor, vendor_code: vendor, tracking_api_url: endpoint,
   auth_credentials: { user_id: 'test-user', password: 'test-password', customer_code: 'test-customer', company_id: '8' }
@@ -37,6 +46,11 @@ mock.module('../src/config/db.js', {
     query: async (sql, params = []) => {
       if (sql.includes("LOWER(vendor_code) = 'pace'")) return [config(cases[1])]
       if (sql.includes('FROM vendor_api_configs WHERE id = ?')) return [config(cases[Number(params[0]) - 1])]
+      if (sql.includes('UNIX_TIMESTAMP')) {
+        if (params[1] === paceAwb) return [paceOrigin]
+        if (params[1] === paceAwbWithoutDispatch) return [{ ...paceOrigin, dispatched_at: null }]
+        return []
+      }
       if (sql.includes('SELECT s.*') && sql.includes('vac_config_id')) {
         const entry = cases.find(candidate => candidate.awb === params[0])
         return entry ? [{
@@ -44,7 +58,7 @@ mock.module('../src/config/db.js', {
           tracking_number: `OUR-${entry.id}`, status: 'booked'
         }] : []
       }
-      if (sql.includes('tracking_events') || sql.includes('UNIX_TIMESTAMP') || sql.includes('UPDATE shipments')) return []
+      if (sql.includes('tracking_events') || sql.includes('UPDATE shipments')) return []
       throw new Error('Unexpected database query')
     }
   }
@@ -67,11 +81,21 @@ mock.method(globalThis, 'fetch', async (url, options) => {
     } })
   }
 
-  assert.equal(JSON.parse(options.body).AWBNo, entry.awb)
+  const { AWBNo } = JSON.parse(options.body)
+  let events = []
+  if (entry.vendor === 'pace') {
+    assert.ok([paceAwb, carrierOnlyPaceAwb, paceAwbWithoutDispatch].includes(AWBNo))
+    events = [
+      { Status: 'Shipment Booked', Location: 'SURAT', EventDate: '09/12/2026', EventTime: '06:11 PM' },
+      { Status: 'Delivered', Location: 'BOLTON', EventDate: '10/12/2026', EventTime: '11:02 AM' }
+    ]
+  } else {
+    assert.equal(AWBNo, entry.awb)
+  }
   return Response.json({ Response: {
     ErrorCode: '0', ResponseCode: 'RT01',
-    Tracking: [{ AWBNo: entry.awb, Status: 'In Transit', ...entry.forwarding }],
-    Events: []
+    Tracking: [{ AWBNo, Status: 'In Transit', ...entry.forwarding }],
+    Events: events
   } })
 })
 
@@ -84,10 +108,38 @@ await once(server, 'listening')
 after(() => server.close())
 const base = `http://127.0.0.1:${server.address().port}/tracking`
 
+test('Pace booking details show recorded IST milestones alongside carrier events', async () => {
+  const response = await localFetch(`${base}/live-details?awb=${paceAwb}&vendor_code=pace`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  assert.equal(response.status, 200)
+  const { tracking } = await response.json()
+  assert.equal(tracking.currentStage, 'delivered')
+  assert.equal(tracking.currentStatus, 'Delivered')
+  assert.deepEqual(tracking.events.map(({ status, date, time, location }) => [status, date, time, location]), [
+    ['Delivered', '10/12/2026', '11:02 AM', 'BOLTON'],
+    ['Shipment Manifested & Dispatched from Origin Hub', '09/12/2026', '06:11 PM', 'SURAT, INDIA (PRINCE EXPRESS HUB)'],
+    ['Shipment Booked & Order Created', '09/12/2026', '06:10 PM', 'SURAT, INDIA (PRINCE EXPRESS)']
+  ])
+})
+
+test('Pace tracking only adds milestones with locally recorded timestamps', async () => {
+  for (const [awb, expected] of [
+    [carrierOnlyPaceAwb, ['Shipment Booked', 'Delivered']],
+    [paceAwbWithoutDispatch, ['Delivered', 'Shipment Booked & Order Created']]
+  ]) {
+    const response = await localFetch(`${base}/live?awb=${awb}&vendor_code=pace`)
+    assert.equal(response.status, 200)
+    const { tracking } = await response.json()
+    assert.deepEqual(tracking.events.map(event => event.status), expected)
+  }
+})
+
 test('only signed-in booking details receive both forwarding fields for each supported carrier', async () => {
+  const callsBeforeUnauthenticatedRequest = upstreamCalls
   const unauth = await localFetch(base + '/live-details?awb=CARRIER-1&vendor_code=pacific')
   assert.equal(unauth.status, 401)
-  assert.equal(upstreamCalls, 0)
+  assert.equal(upstreamCalls, callsBeforeUnauthenticatedRequest)
 
   for (const entry of cases) {
     const params = new URLSearchParams({ awb: entry.awb, vendor_code: entry.vendor })
