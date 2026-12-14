@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 32657)
-Total output lines: 2784
-
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -1488,7 +1485,210 @@ export default function ApiSettingsPage() {
                       display: 'inline-flex', alignItems: 'center', gap: '5px',
                       marginTop: '10px', padding: '6px 14px', borderRadius: '8px',
                       border: '1px solid #BBF7D0', background: '#fff',
-                      fontSize: '1…2657 tokens truncated…     fontSize: '12px', fontWeight: 600,
+                      fontSize: '11px', fontWeight: 700, color: '#166534',
+                      cursor: 'pointer', fontFamily: 'var(--font-family-body)'
+                    }}
+                  >
+                    <Save style={{ width: '12px', height: '12px' }} />
+                    Save Token & Customer ID
+                  </button>
+                )}
+              </div>
+              <button
+                onClick={() => setTestResult(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px', color: testResult.reachable ? '#166534' : '#991B1B' }}
+              >
+                <X style={{ width: '14px', height: '14px' }} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ─── Add/Edit Modal ─── */}
+      {showModal && createPortal(
+        <div
+          onClick={closeModal}
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
+            backdropFilter: 'blur(4px)', zIndex: 100,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            overflowY: 'auto', padding: '40px 20px'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '640px',
+              background: 'var(--color-surface)',
+              borderRadius: '20px', boxShadow: '0 25px 50px rgba(0,0,0,0.25)',
+              zIndex: 101, animation: 'fadeInScale 0.25s ease-out',
+              margin: 'auto',
+              position: 'relative'
+            }}
+          >
+            {/* Modal Header */}
+            <div style={{
+              padding: '20px 24px', borderBottom: '1px solid var(--color-border)',
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              position: 'sticky', top: 0, background: 'var(--color-surface)',
+              borderRadius: '20px 20px 0 0', zIndex: 2
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{
+                  width: '36px', height: '36px', borderRadius: '10px',
+                  background: 'linear-gradient(135deg, var(--color-primary), var(--color-primary-dark))',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center'
+                }}>
+                  {editingId ? <Pencil style={{ width: '16px', height: '16px', color: '#fff' }} /> : <Plus style={{ width: '18px', height: '18px', color: '#fff' }} />}
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '16px', fontWeight: 700 }}>{editingId ? 'Edit Vendor API' : 'Add Vendor API'}</h3>
+                  <p style={{ fontSize: '11px', color: 'var(--color-text-tertiary)', marginTop: '1px' }}>
+                    {editingId ? 'Update the vendor connection details.' : 'Configure a new vendor courier API connection.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={closeModal}
+                style={{
+                  background: 'var(--color-surface-alt)', border: 'none',
+                  width: '32px', height: '32px', borderRadius: '8px',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  cursor: 'pointer', color: 'var(--color-text-tertiary)', transition: 'all 0.15s'
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--color-danger-bg)'; e.currentTarget.style.color = 'var(--color-danger)' }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--color-surface-alt)'; e.currentTarget.style.color = 'var(--color-text-tertiary)' }}
+              >
+                <X style={{ width: '16px', height: '16px' }} />
+              </button>
+            </div>
+
+            {/* Modal Tabs */}
+            <div style={{ display: 'flex', borderBottom: '1px solid var(--color-border)', background: 'var(--color-surface-alt)', padding: '0 24px' }}>
+              {['connection', 'mapping'].map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setModalTab(tab)}
+                  style={{
+                    padding: '12px 16px',
+                    border: 'none',
+                    background: 'none',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    color: modalTab === tab ? 'var(--color-primary)' : 'var(--color-text-tertiary)',
+                    borderBottom: modalTab === tab ? '2px solid var(--color-primary)' : '2px solid transparent',
+                    cursor: 'pointer',
+                    fontFamily: 'var(--font-family-body)',
+                    transition: 'all 0.15s'
+                  }}
+                >
+                  {tab === 'connection' ? 'Connection & Auth' : 'Advanced Mapping'}
+                </button>
+              ))}
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleSubmit} style={{ padding: '24px' }}>
+              {modalTab === 'connection' && (
+                <>
+                  {/* Quick Presets Bar */}
+                  <div style={{
+                    marginBottom: '20px',
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    background: 'var(--color-surface-alt)',
+                    border: '1px solid var(--color-border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                        <Zap style={{ width: '13px', height: '13px', color: '#eab308' }} />
+                        Quick Presets (1-Click Auto Fill)
+                      </span>
+                      <span style={{ fontSize: '10px', color: 'var(--color-text-tertiary)' }}>Click to autofill vendor settings</span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {VENDOR_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setForm(prev => ({
+                              ...prev,
+                              user_id: '',
+                              username: '',
+                              password: '',
+                              customer_code: '',
+                              customer_id: '',
+                              ...preset.values
+                            }))
+                            toast.success(`Loaded ${preset.name} preset!`)
+                          }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            border: '1px solid var(--color-border)',
+                            background: form.vendor_code === preset.values.vendor_code ? 'rgba(187, 0, 19, 0.08)' : 'var(--color-surface)',
+                            borderColor: form.vendor_code === preset.values.vendor_code ? 'var(--color-primary)' : 'var(--color-border)',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            color: form.vendor_code === preset.values.vendor_code ? 'var(--color-primary)' : 'var(--color-text-primary)',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s'
+                          }}
+                        >
+                          <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: preset.color }} />
+                          {preset.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* ── Section: Basic Info ── */}
+                  <SectionLabel>Basic Information</SectionLabel>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>
+                    <div style={{ gridColumn: 'span 2' }}>
+                      <label style={labelStyle}>Display Name *</label>
+                      <input
+                        required
+                        value={form.name}
+                        onChange={(e) => setForm({ ...form, name: e.target.value })}
+                        placeholder="e.g., FlySwift Production"
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Vendor Code</label>
+                      <input
+                        value={form.vendor_code}
+                        onChange={(e) => setForm({ ...form, vendor_code: e.target.value })}
+                        placeholder="e.g., flyswift"
+                        style={{ ...inputStyle, fontFamily: "'JetBrains Mono', monospace", fontSize: '12px' }}
+                      />
+                      <p style={{ fontSize: '10px', color: 'var(--color-text-tertiary)', marginTop: '4px' }}>
+                        Use "flyswift" for FlySwift/Trackmate+ dedicated adapter, or leave blank for generic.
+                      </p>
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Environment</label>
+                      <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                        {['production', 'staging'].map((env) => (
+                          <button
+                            key={env}
+                            type="button"
+                            onClick={() => setForm({ ...form, environment: env })}
+                            style={{
+                              flex: 1, padding: '8px 14px', borderRadius: '8px',
+                              border: `2px solid ${form.environment === env ? 'var(--color-primary)' : 'var(--color-border)'}`,
+                              background: form.environment === env ? 'rgba(187, 0, 19, 0.04)' : 'var(--color-surface)',
+                              fontSize: '12px', fontWeight: 600,
                               color: form.environment === env ? 'var(--color-primary)' : 'var(--color-text-secondary)',
                               cursor: 'pointer', transition: 'all 0.2s',
                               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
