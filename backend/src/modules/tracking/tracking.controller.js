@@ -640,7 +640,8 @@ export const liveTrack = async (req, res) => {
     }
 
     const searchStr = String(awb).trim()
-    const trustParcelSelected = isTrustParcelVendor(null, vendor_code)
+    const selectedCode = String(vendor_code || '').trim().toLowerCase()
+    const trustParcelSelected = isTrustParcelVendor(null, selectedCode)
     if (isPaceVendor(null, vendor_code)) {
       const [paceConfig] = await query(
         `SELECT * FROM vendor_api_configs WHERE LOWER(vendor_code) = 'pace' AND is_active = TRUE LIMIT 1`
@@ -662,7 +663,7 @@ export const liveTrack = async (req, res) => {
 
     let vendorAwbToTrack = searchStr
     let matchedShipment = null
-    let vendorCode = vendor_code || ''
+    let vendorCode = trustParcelSelected ? selectedCode : (vendor_code || '')
     let config = null
 
     // ── 1. Search database for matching shipment by our AWB, Order ID, Invoice, or Vendor AWB ──
@@ -679,9 +680,9 @@ export const liveTrack = async (req, res) => {
           OR s.order_id = ? 
           OR s.order_reference = ?
           OR s.invoice_no = ?)
-       ${trustParcelSelected ? "AND LOWER(COALESCE(vac.vendor_code, s.vendor_code)) = 'trust_parcel'" : ''}
+       ${trustParcelSelected ? 'AND LOWER(COALESCE(vac.vendor_code, s.vendor_code)) = ?' : ''}
        LIMIT 1`,
-      [searchStr, searchStr, searchStr, searchStr, searchStr]
+      [searchStr, searchStr, searchStr, searchStr, searchStr, ...(trustParcelSelected ? [selectedCode] : [])]
     )
 
     if (shipments.length > 0) {

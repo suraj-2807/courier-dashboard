@@ -1,4 +1,5 @@
 import { isPaceVendor } from '../../courierAdapters/PaceAdapter.js'
+import { isTrustParcelVendor } from '../../courierAdapters/TrustParcelAdapter.js'
 import { query } from '../../config/db.js'
 import { newestTrackingEventFirst } from './trackingEventTime.js'
 
@@ -20,18 +21,22 @@ export function formatOriginTime(epochSeconds) {
   return { date: originDate.format(date), time: originTime.format(date), eventTime: date.toISOString() }
 }
 
-export async function readOriginTracking({ shipmentId, awb, includeVendorAwb = false, paceOnly = false }) {
+export async function readOriginTracking({ shipmentId, awb, includeVendorAwb = false, paceOnly = false, vendorCode = '' }) {
   const byId = shipmentId != null
-  const matchVendorAwb = includeVendorAwb || paceOnly
+  const trustParcelOnly = isTrustParcelVendor(null, vendorCode)
+  const matchVendorAwb = includeVendorAwb || paceOnly || trustParcelOnly
   const awbMatch = matchVendorAwb ? 's.tracking_number = ? OR s.order_id = ? OR s.vendor_awb_number = ?'
     : 's.tracking_number = ? OR s.order_id = ?'
   const awbParams = matchVendorAwb ? [awb, awb, awb] : [awb, awb]
-  const priority = paceOnly
+  const priority = paceOnly || trustParcelOnly
     ? 'CASE WHEN s.vendor_awb_number = ? THEN 0 WHEN s.tracking_number = ? THEN 1 ELSE 2 END'
     : 'CASE WHEN s.tracking_number = ? THEN 0 WHEN s.order_id = ? THEN 1 ELSE 2 END'
   const paceMatch = paceOnly ? `AND (LOWER(s.vendor_code) = 'pace' OR EXISTS (
     SELECT 1 FROM vendor_api_configs vac WHERE vac.id = s.vendor_config_id AND LOWER(vac.vendor_code) = 'pace'
   ))` : ''
+  const trustParcelMatch = trustParcelOnly ? `AND LOWER(COALESCE(
+    (SELECT vac.vendor_code FROM vendor_api_configs vac WHERE vac.id = s.vendor_config_id), s.vendor_code
+  )) = ?` : ''
   const [row] = await query(
     `SELECT UNIX_TIMESTAMP(s.created_at) AS booked_at,
             COALESCE(UNIX_TIMESTAMP(s.pushed_at),
@@ -42,9 +47,11 @@ export async function readOriginTracking({ shipmentId, awb, includeVendorAwb = f
      FROM shipments s
      WHERE ${byId ? 's.id = ?' : `(${awbMatch}) AND COALESCE(s.is_trashed, 0) = 0`}
      ${paceMatch}
+     ${trustParcelMatch}
      ${byId ? '' : `ORDER BY ${priority}, s.id DESC`}
      LIMIT 1`,
-    [DISPATCHED_STATUS, ...(byId ? [shipmentId] : [...awbParams, awb, awb])]
+    [DISPATCHED_STATUS, ...(byId ? [shipmentId] : awbParams),
+      ...(trustParcelOnly ? [vendorCode] : []), ...(byId ? [] : [awb, awb])]
   )
   if (!row) return null
   return {
@@ -78,7 +85,8 @@ export async function recordedTrackingTimes(req, res, next) {
   }
 
   const paceOnly = !originOnly && isPaceVendor(null, req.query.vendor_code)
-  const origin = await readOriginTracking({ awb, includeVendorAwb: !originOnly, paceOnly }).catch(error => {
+  const vendorCode = originOnly ? '' : String(req.query.vendor_code || '').trim().toLowerCase()
+  const origin = await readOriginTracking({ awb, includeVendorAwb: !originOnly, paceOnly, vendorCode }).catch(error => {
     console.error('Tracking timestamp lookup failed:', error.message)
     return null
   })

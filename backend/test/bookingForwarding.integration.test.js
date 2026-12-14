@@ -28,9 +28,18 @@ const cases = [
   {
     vendor: 'trust_parcel',
     endpoint: 'https://admin.trustparcelservices.com/api/tracking_api/get_tracking_data',
-    forwarding: { 'Forwarding No. 1': 'TP-001', 'Forwarding No. 2': 'TP-002' }
+    forwarding: { 'Forwarding No. 1': 'TP-001', 'Forwarding No. 2': 'TP-002' },
+    customerCode: 'trust-usa-test',
+    bookingTime: '01:00 PM'
+  },
+  {
+    vendor: 'trust_parcel_uk',
+    endpoint: 'https://admin.trustparcelservices.com/api/tracking_api/get_tracking_data',
+    forwarding: { 'Forwarding No. 1': 'TPUK-001', 'Forwarding No. 2': 'TPUK-002' },
+    customerCode: 'trust-uk-test',
+    bookingTime: '02:00 PM'
   }
-].map((entry, i) => ({ ...entry, id: i + 1, awb: `CARRIER-${i + 1}` }))
+].map((entry, i) => ({ ...entry, id: i + 1, awb: entry.customerCode ? 'SHARED-TRUST-AWB' : `CARRIER-${i + 1}` }))
 
 const paceAwb = cases[1].awb
 const paceOrigin = {
@@ -41,10 +50,10 @@ const paceOrigin = {
 const carrierOnlyPaceAwb = 'PACE-CARRIER-ONLY'
 const paceAwbWithoutDispatch = 'PACE-WITHOUT-DISPATCH'
 
-const config = ({ id, vendor, endpoint }) => ({
+const config = ({ id, vendor, endpoint, customerCode }) => ({
   id, name: vendor, vendor_code: vendor, tracking_api_url: endpoint,
-  auth_credentials: { user_id: 'test-user', password: 'test-password', customer_code: 'test-customer',
-    ...(vendor !== 'trust_parcel' && { company_id: '8' }) }
+  auth_credentials: { user_id: 'test-user', password: 'test-password', customer_code: customerCode || 'test-customer',
+    ...(!customerCode && { company_id: '8' }) }
 })
 
 mock.module('../src/config/db.js', {
@@ -55,10 +64,15 @@ mock.module('../src/config/db.js', {
       if (sql.includes('UNIX_TIMESTAMP')) {
         if (params[1] === paceAwb) return [paceOrigin]
         if (params[1] === paceAwbWithoutDispatch) return [{ ...paceOrigin, dispatched_at: null }]
+        const trustAccount = cases.find(entry => entry.customerCode && entry.vendor === params[4])
+        if (trustAccount) {
+          const utcHour = trustAccount.vendor === 'trust_parcel_uk' ? '08' : '07'
+          return [{ booked_at: Date.parse(`2026-12-13T${utcHour}:30:00Z`) / 1000, dispatched_at: null }]
+        }
         return []
       }
       if (sql.includes('SELECT s.*') && sql.includes('vac_config_id')) {
-        const entry = cases.find(candidate => candidate.awb === params[0])
+        const entry = cases.find(candidate => candidate.awb === params[0] && (!params[5] || candidate.vendor === params[5]))
         return entry ? [{
           id: entry.id, vendor_config_id: entry.id, vendor_awb_number: entry.awb,
           tracking_number: `OUR-${entry.id}`, status: 'booked'
@@ -76,12 +90,12 @@ let upstreamCalls = 0
 mock.method(globalThis, 'fetch', async (url, options) => {
   upstreamCalls += 1
   const target = new URL(url)
-  const entry = cases.find(candidate => candidate.endpoint === target.origin + target.pathname)
+  const entry = cases.find(candidate => candidate.endpoint === target.origin + target.pathname &&
+    (!candidate.customerCode || target.searchParams.get('customer_code') === candidate.customerCode))
   assert.ok(entry)
-  if (entry.vendor === 'trust_parcel') {
+  if (entry.customerCode) {
     assert.equal(options.method, 'GET')
     assert.equal(target.searchParams.get('api_company_id'), '15')
-    assert.equal(target.searchParams.get('customer_code'), 'test-customer')
     assert.equal(target.searchParams.get('tracking_no'), entry.awb)
     return Response.json(JSON.stringify([{ success: true, data: {
       tracking_no: entry.awb,
@@ -168,9 +182,11 @@ test('only signed-in booking details receive both forwarding fields for each sup
     assert.deepEqual(tracking.shipmentInfo.forwardingNumbers,
       Object.values(entry.forwarding).map((number, i) => ({ slot: i + 1, number })), entry.vendor)
     assert.equal(tracking.shipmentInfo.awbNo, entry.awb)
-    if (entry.vendor === 'trust_parcel') {
+    if (entry.customerCode) {
+      assert.equal(tracking.vendorCode, entry.vendor)
       assert.equal(tracking.currentStage, 'delivered')
       assert.equal(tracking.events.find(event => event.status === 'Delivered')?.location, 'New York')
+      assert.equal(tracking.events.find(event => event.status === 'Shipment Booked & Order Created')?.time, entry.bookingTime)
       assert.equal(tracking.apiLog.endpoint, entry.endpoint)
     }
 

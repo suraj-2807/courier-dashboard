@@ -3,7 +3,7 @@ import FlySwiftAdapter from './FlySwiftAdapter.js'
 import PacificAdapter from './PacificAdapter.js'
 import AtlanticAdapter from './AtlanticAdapter.js'
 import PaceAdapter from './PaceAdapter.js'
-import TrustParcelAdapter, { TRUST_PARCEL_CODE } from './TrustParcelAdapter.js'
+import TrustParcelAdapter, { TRUST_PARCEL_CODE, TRUST_PARCEL_UK_CODE } from './TrustParcelAdapter.js'
 
 /**
  * Adapter Registry — resolves the correct courier adapter by vendor_code.
@@ -53,6 +53,7 @@ const ADAPTERS = {
   'atlantic_courier': AtlanticAdapter,
   'pace': PaceAdapter,
   [TRUST_PARCEL_CODE]: TrustParcelAdapter,
+  [TRUST_PARCEL_UK_CODE]: TrustParcelAdapter,
   // 'bluedart': BlueDartAdapter,
   // 'delhivery': DelhiveryAdapter,
 }

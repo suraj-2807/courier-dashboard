@@ -180,15 +180,18 @@ const VENDOR_PRESETS = [
       ].map(code => ({ code, label: code }))
     }
   },
-  {
-    id: 'trust_parcel',
-    name: 'Trust Parcel USA',
+  ...[
+    { code: 'trust_parcel', name: 'Trust Parcel USA', services: [] },
+    { code: 'trust_parcel_uk', name: 'Trust Parcel UK', services: [{ code: 'UK_EXP', label: 'UK Express' }] }
+  ].map(({ code, name, services }) => ({
+    id: code,
+    name,
     badge: 'Trackmate+',
     color: '#0f766e',
     values: {
       ...EMPTY_FORM,
-      name: 'Trust Parcel USA',
-      vendor_code: 'trust_parcel',
+      name,
+      vendor_code: code,
       auth_url: 'https://portal.trustparcelservices.com/docket_api/get_token',
       shipment_api_url: 'https://portal.trustparcelservices.com/docket_api/create_docket',
       tracking_api_url: 'https://admin.trustparcelservices.com/api/tracking_api/get_tracking_data',
@@ -196,9 +199,10 @@ const VENDOR_PRESETS = [
       response_tracking_path: 'data.tracking_number',
       response_success_path: 'success',
       response_success_value: 'true',
+      available_services: services,
       is_active: false
     }
-  },
+  })),
   {
     id: 'sairaj',
     name: 'Sairaj International',
@@ -374,7 +378,8 @@ export default function ApiSettingsPage() {
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
-  const requiresVendorCredentials = !editingId && (form.is_active || !['vayu', 'trust_parcel'].includes(form.vendor_code))
+  const isTrustParcel = ['trust_parcel', 'trust_parcel_uk'].includes(form.vendor_code)
+  const requiresVendorCredentials = !editingId && (form.is_active || (form.vendor_code !== 'vayu' && !isTrustParcel))
   const [showPassword, setShowPassword] = useState(false)
   const [testingId, setTestingId] = useState(null)
   const [testResult, setTestResult] = useState(null)
@@ -1835,7 +1840,7 @@ export default function ApiSettingsPage() {
                         Save the configuration, test the connection, then activate it from the vendor list.
                       </p>
                     )}
-                    {form.vendor_code === 'trust_parcel' && (
+                    {isTrustParcel && (
                       <p style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>
                         Enter your Trust Parcel account email, password and tracking customer code. Add the service and
                         product codes assigned to your account, then test the connection before activating it.

@@ -22,24 +22,24 @@ test('Trust Parcel authenticates and maps the account, booking, AWB and label fi
     return Response.json({ success: true, data: { token: 'test-token', customer_id: '178' } })
   })
 
-  const adapter = createAdapter(config)
+  const adapter = createAdapter({ ...config, vendor_code: 'trust_parcel_uk' })
   const auth = await adapter.authenticate()
   assert.equal(adapter.getShipmentUrl(), 'https://portal.trustparcelservices.com/docket_api/create_docket')
   assert.equal(adapter.getHttpMethod(), 'POST')
   assert.equal(adapter.buildHeaders(auth).Authorization, 'Bearer test-token')
 
   const shipment = {
-    tracking_number: 'OUR-TEST1', vendor_code: 'trust_parcel', service_code: 'TEST_SERVICE', product_code: 'TEST_PRODUCT',
-    sender_gstin_type: 'GSTIN (Normal)', sender_gstin_no: 'TEST-ID', sender_country: 'INDIA', receiver_country: 'USA',
-    sender_pincode: '395003', receiver_pincode: '02108', weight: 2, length: 15, breadth: 10, height: 10
+    tracking_number: 'OUR-TEST1', vendor_code: 'trust_parcel_uk', service_code: 'UK_EXP', product_code: 'TEST_PRODUCT',
+    sender_gstin_type: 'GSTIN (Normal)', sender_gstin_no: 'TEST-ID', sender_country: 'INDIA', receiver_country: 'United Kingdom',
+    sender_pincode: '395003', receiver_pincode: 'SW1A 1AA', weight: 2, length: 15, breadth: 10, height: 10
   }
   const payload = adapter.buildPayload(shipment, auth)
   assert.equal(payload.customer_id, 178)
   assert.equal(payload.tracking_no, shipment.tracking_number)
   assert.equal(payload.api_service_code, shipment.service_code)
   assert.equal(payload.product_code, shipment.product_code)
-  assert.equal(payload.consignee_country, 'US')
-  assert.equal(payload.consignee_zip_code, '02108')
+  assert.equal(payload.consignee_country, 'GB')
+  assert.equal(payload.consignee_zip_code, 'SW1A 1AA')
   assert.equal(payload.shipper_gstin_no, 'TEST-ID')
   assert.deepEqual(payload.kyc_details, [])
   assert.equal(payload.api_vendor_code, undefined)
