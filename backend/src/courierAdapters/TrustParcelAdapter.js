@@ -2,11 +2,14 @@ import FlySwiftAdapter from './FlySwiftAdapter.js'
 import { parseCredentials } from './PacificAdapter.js'
 
 export const TRUST_PARCEL_CODE = 'trust_parcel'
+export const TRUST_PARCEL_UK_CODE = 'trust_parcel_uk'
 const portalOrigin = 'https://portal.trustparcelservices.com'
 const trackingOrigin = 'https://admin.trustparcelservices.com'
 
 export function isTrustParcelVendor(config, vendorCode = '') {
-  return [vendorCode, config?.vendor_code].some(code => String(code ?? '').trim().toLowerCase() === TRUST_PARCEL_CODE)
+  return [vendorCode, config?.vendor_code].some(code =>
+    [TRUST_PARCEL_CODE, TRUST_PARCEL_UK_CODE].includes(String(code ?? '').trim().toLowerCase())
+  )
 }
 
 function trustParcelEndpoint(configured, origin, pathname) {
