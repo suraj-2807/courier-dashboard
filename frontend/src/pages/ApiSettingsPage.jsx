@@ -181,6 +181,25 @@ const VENDOR_PRESETS = [
     }
   },
   {
+    id: 'trust_parcel',
+    name: 'Trust Parcel USA',
+    badge: 'Trackmate+',
+    color: '#0f766e',
+    values: {
+      ...EMPTY_FORM,
+      name: 'Trust Parcel USA',
+      vendor_code: 'trust_parcel',
+      auth_url: 'https://portal.trustparcelservices.com/docket_api/get_token',
+      shipment_api_url: 'https://portal.trustparcelservices.com/docket_api/create_docket',
+      tracking_api_url: 'https://admin.trustparcelservices.com/api/tracking_api/get_tracking_data',
+      company_code: '15',
+      response_tracking_path: 'data.tracking_number',
+      response_success_path: 'success',
+      response_success_value: 'true',
+      is_active: false
+    }
+  },
+  {
     id: 'sairaj',
     name: 'Sairaj International',
     badge: 'ITDServices Platform',
@@ -355,7 +374,7 @@ export default function ApiSettingsPage() {
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
-  const requiresVendorCredentials = !editingId && (form.is_active || form.vendor_code !== 'vayu')
+  const requiresVendorCredentials = !editingId && (form.is_active || !['vayu', 'trust_parcel'].includes(form.vendor_code))
   const [showPassword, setShowPassword] = useState(false)
   const [testingId, setTestingId] = useState(null)
   const [testResult, setTestResult] = useState(null)
@@ -1814,6 +1833,12 @@ export default function ApiSettingsPage() {
                       <p style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>
                         Enter your Vayu account email and password for booking, and its customer code for tracking.
                         Save the configuration, test the connection, then activate it from the vendor list.
+                      </p>
+                    )}
+                    {form.vendor_code === 'trust_parcel' && (
+                      <p style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>
+                        Enter your Trust Parcel account email, password and tracking customer code. Add the service and
+                        product codes assigned to your account, then test the connection before activating it.
                       </p>
                     )}
                   </div>

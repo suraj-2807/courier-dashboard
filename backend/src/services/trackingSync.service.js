@@ -1,5 +1,6 @@
 import { getPaceTrackingSettings, isPaceVendor } from '../courierAdapters/PaceAdapter.js'
 import { isVayuVendor, vayuTrackingUrl } from '../courierAdapters/vayuTracking.js'
+import { isTrustParcelVendor, trustParcelTrackingUrl } from '../courierAdapters/TrustParcelAdapter.js'
 import { query } from '../config/db.js'
 import { decrypt } from '../utils/encryption.js'
 import { syncToRemoteAwbEntry } from './remoteAwbEntry.service.js'
@@ -212,9 +213,13 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
   const cleanAwb = String(awb).trim()
 
   const isVayu = isVayuVendor(config)
+  const isTrustParcel = isTrustParcelVendor(config)
+  const accountScopedTracking = isVayu || isTrustParcel
   let trackingUrl
   if (isVayu) {
     trackingUrl = vayuTrackingUrl(cleanAwb, config, creds)
+  } else if (isTrustParcel) {
+    trackingUrl = trustParcelTrackingUrl(cleanAwb, config, creds)
   } else if (config?.tracking_api_url && config.tracking_api_url.trim() !== '') {
     let configuredUrl = config.tracking_api_url.trim()
     if (!configuredUrl.startsWith('http://') && !configuredUrl.startsWith('https://')) {
@@ -268,7 +273,7 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
   const response = await fetch(trackingUrl, {
     method: 'GET',
     headers: { 'Content-Type': 'application/json' },
-    ...(isVayu && { redirect: 'error', signal: AbortSignal.timeout(5000) })
+    ...(accountScopedTracking && { redirect: 'error', signal: AbortSignal.timeout(5000) })
   })
 
   if (!response.ok) {
@@ -277,14 +282,14 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
 
   let rawText = await response.text()
   rawText = rawText.trim()
-  if (!isVayu && rawText.startsWith('"') && rawText.endsWith('"')) {
+  if (!accountScopedTracking && rawText.startsWith('"') && rawText.endsWith('"')) {
     rawText = rawText.slice(1, -1)
   }
 
   let data = {}
   try {
     data = JSON.parse(rawText)
-    if (isVayu && typeof data === 'string') data = JSON.parse(data)
+    if (accountScopedTracking && typeof data === 'string') data = JSON.parse(data)
   } catch (e) {
     throw new Error(`${vendorDisplayName} tracking returned invalid JSON response`)
   }
@@ -293,8 +298,8 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
     data = data[0] || {}
   }
 
-  if (isVayu && (!data || data.success === false || data.data?.success === false)) {
-    throw new Error('Vayu returned no tracking data')
+  if (accountScopedTracking && (!data || data.success === false || data.data?.success === false)) {
+    throw new Error(`${vendorDisplayName} returned no tracking data`)
   }
 
   // Handle explicit error responses from ITD Services (e.g. [{"errors":true,"tracking_no":"Customer not found"}])
@@ -324,9 +329,9 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
     let evDate = ''
     let evTime = ''
     if (ev.event_at) {
-      const [date = '', time = ''] = ev.event_at.split(isVayu ? /[T ]/ : ' ')
+      const [date = '', time = ''] = ev.event_at.split(accountScopedTracking ? /[T ]/ : ' ')
       evDate = date
-      evTime = isVayu ? (time.match(/^\d{1,2}:\d{2}(?::\d{2})?/)?.[0] || '') : time
+      evTime = accountScopedTracking ? (time.match(/^\d{1,2}:\d{2}(?::\d{2})?/)?.[0] || '') : time
     } else {
       evDate = ev.date || ev.event_date || ev.created_at || ''
       evTime = ev.time || ev.event_time || ''
@@ -342,8 +347,8 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
     }
   })
 
-  if (isVayu && events.length === 0 && !infoMap['Status'] && !shipment.status) {
-    throw new Error('Vayu returned no tracking events or status')
+  if (accountScopedTracking && events.length === 0 && !infoMap['Status'] && !shipment.status) {
+    throw new Error(`${vendorDisplayName} returned no tracking events or status`)
   }
 
   let fwdFromInfoMap = ''
@@ -474,10 +479,11 @@ export async function syncShipmentTracking(shipmentOrId) {
 
     const linkedVendorCode = shipment.vac_vendor_code || shipment.vendor_code
     if (!isPaceVendor(config, linkedVendorCode) && !isVayuVendor(config, linkedVendorCode) &&
+        !isTrustParcelVendor(config, linkedVendorCode) &&
         (!trackResult || (!trackResult.vendorAwbNo && (!trackResult.events || trackResult.events.length === 0)))) {
       const allConfigs = await query('SELECT * FROM vendor_api_configs WHERE is_active = TRUE ORDER BY created_at DESC')
       for (const cfg of allConfigs) {
-        if (isPaceVendor(cfg) || isVayuVendor(cfg) || (config && cfg.id === config.id)) continue
+        if (isPaceVendor(cfg) || isVayuVendor(cfg) || isTrustParcelVendor(cfg) || (config && cfg.id === config.id)) continue
         const tracker = resolveTracker(cfg)
         try {
           const res = await tracker(awbToTrack, cfg)
@@ -497,10 +503,11 @@ export async function syncShipmentTracking(shipmentOrId) {
     // Persist updates to DB
     const updates = []
     const vals = []
+    const accountScoped = isVayuVendor(null, trackResult.vendorCode) || isTrustParcelVendor(null, trackResult.vendorCode)
     const vAwb = String(trackResult.vendorAwbNo || '').trim()
 
     if (vAwb && vAwb !== '0' && vAwb !== 'null' && vAwb !== 'undefined' && vAwb !== '0.00' && vAwb !== 'None' && vAwb !== '-' && vAwb !== '—') {
-      if (trackResult.vendorCode !== 'vayu' && (!shipment.vendor_awb_number || shipment.vendor_awb_number === shipment.tracking_number)) {
+      if (!accountScoped && (!shipment.vendor_awb_number || shipment.vendor_awb_number === shipment.tracking_number)) {
         updates.push('vendor_awb_number = ?')
         vals.push(vAwb)
       } else if (vAwb !== shipment.vendor_awb_number && vAwb !== shipment.tracking_number) {
@@ -523,7 +530,7 @@ export async function syncShipmentTracking(shipmentOrId) {
     } else if (trackResult.currentStage !== 'delivered' && shipment.status !== 'delivered') {
       // Check secondary/forwarding AWB if primary did not report delivered
       const secondaryToAttempt = shipment.vendor_awb_number_2 || shipment.forwarding_no || vAwb
-      if (trackResult.vendorCode !== 'vayu' && secondaryToAttempt && secondaryToAttempt !== awbToTrack && config) {
+      if (!accountScoped && secondaryToAttempt && secondaryToAttempt !== awbToTrack && config) {
         try {
           const tracker = resolveTracker(config)
           const fwdResult = await tracker(secondaryToAttempt, config)
@@ -557,7 +564,7 @@ export async function syncShipmentTracking(shipmentOrId) {
       for (const ev of trackResult.events) {
         const evStatus = ev.status || 'Event recorded'
         const evLocation = ev.location || ''
-        const evDate = (trackResult.vendorCode === 'vayu' ? ev.date : ev.rawDate || ev.date) || new Date().toISOString().split('T')[0]
+        const evDate = (accountScoped ? ev.date : ev.rawDate || ev.date) || new Date().toISOString().split('T')[0]
         const evTime = ev.rawTime || ev.time || '00:00:00'
         const combinedTime = `${evDate} ${evTime}`.trim()
 
