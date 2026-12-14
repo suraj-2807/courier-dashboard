@@ -1,6 +1,7 @@
 const forwardingVendorKeys = new Set([
   'pacific', 'pacifc', 'pacificexpress', 'pxcpacificglobal',
-  'pace', 'pacegroupinternational', 'atlantic', 'atlanticcourier', 'vayu', 'vayuexpress'
+  'pace', 'pacegroupinternational', 'atlantic', 'atlanticcourier', 'vayu', 'vayuexpress',
+  'trustparcel', 'trustparcelusa'
 ])
 
 export function hasVendorForwardingDetails(...codes) {

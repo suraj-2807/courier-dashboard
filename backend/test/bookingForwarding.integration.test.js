@@ -24,6 +24,11 @@ const cases = [
     vendor: 'vayu',
     endpoint: 'https://admin.vayuexpress.uk/api/tracking_api/get_tracking_data',
     forwarding: { 'Forwarding No. 1': 'VAYU-001', 'Forwarding No. 2': 'VAYU-002' }
+  },
+  {
+    vendor: 'trust_parcel',
+    endpoint: 'https://admin.trustparcelservices.com/api/tracking_api/get_tracking_data',
+    forwarding: { 'Forwarding No. 1': 'TP-001', 'Forwarding No. 2': 'TP-002' }
   }
 ].map((entry, i) => ({ ...entry, id: i + 1, awb: `CARRIER-${i + 1}` }))
 
@@ -38,7 +43,8 @@ const paceAwbWithoutDispatch = 'PACE-WITHOUT-DISPATCH'
 
 const config = ({ id, vendor, endpoint }) => ({
   id, name: vendor, vendor_code: vendor, tracking_api_url: endpoint,
-  auth_credentials: { user_id: 'test-user', password: 'test-password', customer_code: 'test-customer', company_id: '8' }
+  auth_credentials: { user_id: 'test-user', password: 'test-password', customer_code: 'test-customer',
+    ...(vendor !== 'trust_parcel' && { company_id: '8' }) }
 })
 
 mock.module('../src/config/db.js', {
@@ -72,6 +78,17 @@ mock.method(globalThis, 'fetch', async (url, options) => {
   const target = new URL(url)
   const entry = cases.find(candidate => candidate.endpoint === target.origin + target.pathname)
   assert.ok(entry)
+  if (entry.vendor === 'trust_parcel') {
+    assert.equal(options.method, 'GET')
+    assert.equal(target.searchParams.get('api_company_id'), '15')
+    assert.equal(target.searchParams.get('customer_code'), 'test-customer')
+    assert.equal(target.searchParams.get('tracking_no'), entry.awb)
+    return Response.json(JSON.stringify([{ success: true, data: {
+      tracking_no: entry.awb,
+      docket_info: [['Status', 'Delivered'], ...Object.entries(entry.forwarding)],
+      docket_events: [{ event_at: '2026-12-14T10:10:00', event_description: 'Delivered', event_location: 'New York' }]
+    } }]))
+  }
   if (entry.vendor === 'vayu') {
     assert.equal(target.searchParams.get('tracking_no'), entry.awb)
     return Response.json({ success: true, data: {
@@ -151,6 +168,11 @@ test('only signed-in booking details receive both forwarding fields for each sup
     assert.deepEqual(tracking.shipmentInfo.forwardingNumbers,
       Object.values(entry.forwarding).map((number, i) => ({ slot: i + 1, number })), entry.vendor)
     assert.equal(tracking.shipmentInfo.awbNo, entry.awb)
+    if (entry.vendor === 'trust_parcel') {
+      assert.equal(tracking.currentStage, 'delivered')
+      assert.equal(tracking.events.find(event => event.status === 'Delivered')?.location, 'New York')
+      assert.equal(tracking.apiLog.endpoint, entry.endpoint)
+    }
 
     const publicResponse = await localFetch(base + '/live?' + params)
     assert.equal(publicResponse.status, 200)
