@@ -4,7 +4,7 @@ import { decrypt } from '../utils/encryption.js'
 import { createAdapter } from '../courierAdapters/adapterRegistry.js'
 import { parseCredentials } from '../courierAdapters/PacificAdapter.js'
 import { isPaceVendor } from '../courierAdapters/PaceAdapter.js'
-import { isTrustParcelVendor } from '../courierAdapters/TrustParcelAdapter.js'
+import { isAccountTrackmateVendor } from '../courierAdapters/AccountTrackmateAdapter.js'
 import { query, execute } from '../config/db.js'
 
 /**
@@ -214,7 +214,7 @@ export async function pushShipmentToVendor(vendorConfigId, shipmentId, shipmentD
       method: adapter.getHttpMethod(),
       headers,
       body: JSON.stringify(payload),
-      ...(isTrustParcelVendor(config) && { redirect: 'error' }),
+      ...(isAccountTrackmateVendor(config) && { redirect: 'error' }),
       signal: AbortSignal.timeout(90000)
     })
 

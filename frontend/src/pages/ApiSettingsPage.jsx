@@ -182,8 +182,25 @@ const VENDOR_PRESETS = [
   },
   ...[
     { code: 'trust_parcel', name: 'Trust Parcel USA', services: [] },
-    { code: 'trust_parcel_uk', name: 'Trust Parcel UK', services: [{ code: 'UK_EXP', label: 'UK Express' }] }
-  ].map(({ code, name, services }) => ({
+    { code: 'trust_parcel_uk', name: 'Trust Parcel UK', services: [{ code: 'UK_EXP', label: 'UK Express' }] },
+    {
+      code: 'malex',
+      name: 'Malex Express',
+      companyCode: '6',
+      portalOrigin: 'https://online.malexexpress.online',
+      trackingOrigin: 'https://admin.malexexpress.online',
+      services: [
+        { code: 'FEDEX SPECIAL', label: 'FedEx Special' },
+        { code: 'MALEX ECONOMY', label: 'Malex Economy' },
+        { code: 'MALEX USA DDP', label: 'Malex USA DDP' },
+        { code: 'UPS DUTYPAID', label: 'UPS Duty Paid' },
+        { code: 'UPS SPECIAL DDU', label: 'UPS Special (DDU)' }
+      ]
+    }
+  ].map(({
+    code, name, services, companyCode = '15', portalOrigin = 'https://portal.trustparcelservices.com',
+    trackingOrigin = 'https://admin.trustparcelservices.com'
+  }) => ({
     id: code,
     name,
     badge: 'Trackmate+',
@@ -192,10 +209,10 @@ const VENDOR_PRESETS = [
       ...EMPTY_FORM,
       name,
       vendor_code: code,
-      auth_url: 'https://portal.trustparcelservices.com/docket_api/get_token',
-      shipment_api_url: 'https://portal.trustparcelservices.com/docket_api/create_docket',
-      tracking_api_url: 'https://admin.trustparcelservices.com/api/tracking_api/get_tracking_data',
-      company_code: '15',
+      auth_url: `${portalOrigin}/docket_api/get_token`,
+      shipment_api_url: `${portalOrigin}/docket_api/create_docket`,
+      tracking_api_url: `${trackingOrigin}/api/tracking_api/get_tracking_data`,
+      company_code: companyCode,
       response_tracking_path: 'data.tracking_number',
       response_success_path: 'success',
       response_success_value: 'true',
@@ -378,8 +395,8 @@ export default function ApiSettingsPage() {
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
-  const isTrustParcel = ['trust_parcel', 'trust_parcel_uk'].includes(form.vendor_code)
-  const requiresVendorCredentials = !editingId && (form.is_active || (form.vendor_code !== 'vayu' && !isTrustParcel))
+  const isAccountTrackmate = ['trust_parcel', 'trust_parcel_uk', 'malex'].includes(form.vendor_code)
+  const requiresVendorCredentials = !editingId && (form.is_active || (form.vendor_code !== 'vayu' && !isAccountTrackmate))
   const [showPassword, setShowPassword] = useState(false)
   const [testingId, setTestingId] = useState(null)
   const [testResult, setTestResult] = useState(null)
@@ -1840,9 +1857,9 @@ export default function ApiSettingsPage() {
                         Save the configuration, test the connection, then activate it from the vendor list.
                       </p>
                     )}
-                    {isTrustParcel && (
+                    {isAccountTrackmate && (
                       <p style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>
-                        Enter your Trust Parcel account email, password and tracking customer code. Add the service and
+                        Enter your {form.name || 'vendor'} account email, password and tracking customer code. Add the service and
                         product codes assigned to your account, then test the connection before activating it.
                       </p>
                     )}

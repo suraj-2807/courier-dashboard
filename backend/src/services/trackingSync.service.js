@@ -1,6 +1,6 @@
 import { getPaceTrackingSettings, isPaceVendor } from '../courierAdapters/PaceAdapter.js'
 import { isVayuVendor, vayuTrackingUrl } from '../courierAdapters/vayuTracking.js'
-import { isTrustParcelVendor, trustParcelTrackingUrl } from '../courierAdapters/TrustParcelAdapter.js'
+import { isAccountTrackmateVendor, accountTrackmateTrackingUrl } from '../courierAdapters/AccountTrackmateAdapter.js'
 import { query } from '../config/db.js'
 import { decrypt } from '../utils/encryption.js'
 import { syncToRemoteAwbEntry } from './remoteAwbEntry.service.js'
@@ -213,13 +213,13 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
   const cleanAwb = String(awb).trim()
 
   const isVayu = isVayuVendor(config)
-  const isTrustParcel = isTrustParcelVendor(config)
-  const accountScopedTracking = isVayu || isTrustParcel
+  const isAccountTrackmate = isAccountTrackmateVendor(config)
+  const accountScopedTracking = isVayu || isAccountTrackmate
   let trackingUrl
   if (isVayu) {
     trackingUrl = vayuTrackingUrl(cleanAwb, config, creds)
-  } else if (isTrustParcel) {
-    trackingUrl = trustParcelTrackingUrl(cleanAwb, config, creds)
+  } else if (isAccountTrackmate) {
+    trackingUrl = accountTrackmateTrackingUrl(cleanAwb, config, creds)
   } else if (config?.tracking_api_url && config.tracking_api_url.trim() !== '') {
     let configuredUrl = config.tracking_api_url.trim()
     if (!configuredUrl.startsWith('http://') && !configuredUrl.startsWith('https://')) {
@@ -479,11 +479,11 @@ export async function syncShipmentTracking(shipmentOrId) {
 
     const linkedVendorCode = shipment.vac_vendor_code || shipment.vendor_code
     if (!isPaceVendor(config, linkedVendorCode) && !isVayuVendor(config, linkedVendorCode) &&
-        !isTrustParcelVendor(config, linkedVendorCode) &&
+        !isAccountTrackmateVendor(config, linkedVendorCode) &&
         (!trackResult || (!trackResult.vendorAwbNo && (!trackResult.events || trackResult.events.length === 0)))) {
       const allConfigs = await query('SELECT * FROM vendor_api_configs WHERE is_active = TRUE ORDER BY created_at DESC')
       for (const cfg of allConfigs) {
-        if (isPaceVendor(cfg) || isVayuVendor(cfg) || isTrustParcelVendor(cfg) || (config && cfg.id === config.id)) continue
+        if (isPaceVendor(cfg) || isVayuVendor(cfg) || isAccountTrackmateVendor(cfg) || (config && cfg.id === config.id)) continue
         const tracker = resolveTracker(cfg)
         try {
           const res = await tracker(awbToTrack, cfg)
@@ -503,7 +503,7 @@ export async function syncShipmentTracking(shipmentOrId) {
     // Persist updates to DB
     const updates = []
     const vals = []
-    const accountScoped = isVayuVendor(null, trackResult.vendorCode) || isTrustParcelVendor(null, trackResult.vendorCode)
+    const accountScoped = isVayuVendor(null, trackResult.vendorCode) || isAccountTrackmateVendor(null, trackResult.vendorCode)
     const vAwb = String(trackResult.vendorAwbNo || '').trim()
 
     if (vAwb && vAwb !== '0' && vAwb !== 'null' && vAwb !== 'undefined' && vAwb !== '0.00' && vAwb !== 'None' && vAwb !== '-' && vAwb !== '—') {
