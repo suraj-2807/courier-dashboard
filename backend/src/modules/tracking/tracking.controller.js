@@ -1,6 +1,6 @@
 import { getPaceTrackingSettings, isPaceVendor } from '../../courierAdapters/PaceAdapter.js'
 import { isVayuVendor, vayuTrackingUrl } from '../../courierAdapters/vayuTracking.js'
-import { isTrustParcelVendor, trustParcelTrackingUrl } from '../../courierAdapters/TrustParcelAdapter.js'
+import { isAccountTrackmateVendor, accountTrackmateTrackingUrl } from '../../courierAdapters/AccountTrackmateAdapter.js'
 import { query } from '../../config/db.js'
 import { collectForwardingNumbers } from '../../services/vendorArtifacts.service.js'
 import { decrypt } from '../../utils/encryption.js'
@@ -251,13 +251,13 @@ async function trackTrackmateVendor(awb, config, defaultVendorName = 'Courier Pa
   const cleanAwb = String(awb).trim()
 
   const isVayu = isVayuVendor(config)
-  const isTrustParcel = isTrustParcelVendor(config)
-  const accountScopedTracking = isVayu || isTrustParcel
+  const isAccountTrackmate = isAccountTrackmateVendor(config)
+  const accountScopedTracking = isVayu || isAccountTrackmate
   let trackingUrl
   if (isVayu) {
     trackingUrl = vayuTrackingUrl(cleanAwb, config, creds)
-  } else if (isTrustParcel) {
-    trackingUrl = trustParcelTrackingUrl(cleanAwb, config, creds)
+  } else if (isAccountTrackmate) {
+    trackingUrl = accountTrackmateTrackingUrl(cleanAwb, config, creds)
   } else if (config?.tracking_api_url && config.tracking_api_url.trim() !== '') {
     let configuredUrl = config.tracking_api_url.trim()
     if (!configuredUrl.startsWith('http://') && !configuredUrl.startsWith('https://')) {
@@ -641,7 +641,7 @@ export const liveTrack = async (req, res) => {
 
     const searchStr = String(awb).trim()
     const selectedCode = String(vendor_code || '').trim().toLowerCase()
-    const trustParcelSelected = isTrustParcelVendor(null, selectedCode)
+    const accountTrackmateSelected = isAccountTrackmateVendor(null, selectedCode)
     if (isPaceVendor(null, vendor_code)) {
       const [paceConfig] = await query(
         `SELECT * FROM vendor_api_configs WHERE LOWER(vendor_code) = 'pace' AND is_active = TRUE LIMIT 1`
@@ -663,7 +663,7 @@ export const liveTrack = async (req, res) => {
 
     let vendorAwbToTrack = searchStr
     let matchedShipment = null
-    let vendorCode = trustParcelSelected ? selectedCode : (vendor_code || '')
+    let vendorCode = accountTrackmateSelected ? selectedCode : (vendor_code || '')
     let config = null
 
     // ── 1. Search database for matching shipment by our AWB, Order ID, Invoice, or Vendor AWB ──
@@ -680,9 +680,9 @@ export const liveTrack = async (req, res) => {
           OR s.order_id = ? 
           OR s.order_reference = ?
           OR s.invoice_no = ?)
-       ${trustParcelSelected ? 'AND LOWER(COALESCE(vac.vendor_code, s.vendor_code)) = ?' : ''}
+       ${accountTrackmateSelected ? 'AND LOWER(COALESCE(vac.vendor_code, s.vendor_code)) = ?' : ''}
        LIMIT 1`,
-      [searchStr, searchStr, searchStr, searchStr, searchStr, ...(trustParcelSelected ? [selectedCode] : [])]
+      [searchStr, searchStr, searchStr, searchStr, searchStr, ...(accountTrackmateSelected ? [selectedCode] : [])]
     )
 
     if (shipments.length > 0) {
@@ -721,7 +721,7 @@ export const liveTrack = async (req, res) => {
     }
 
     // ── 2. If no shipment found yet, check booking_requests ──
-    if (!matchedShipment && !trustParcelSelected) {
+    if (!matchedShipment && !accountTrackmateSelected) {
       const requests = await query(
         `SELECT br.*, s.vendor_awb_number as ship_vendor_awb, s.vendor_config_id, s.vendor_code as ship_vendor_code
          FROM booking_requests br
@@ -764,7 +764,7 @@ export const liveTrack = async (req, res) => {
       try {
         const updates = []
         const vals = []
-        const accountScoped = isVayuVendor(null, trackResult.vendorCode) || isTrustParcelVendor(null, trackResult.vendorCode)
+        const accountScoped = isVayuVendor(null, trackResult.vendorCode) || isAccountTrackmateVendor(null, trackResult.vendorCode)
         const vAwb = String(trackResult.shipmentInfo?.vendorAwbNo || '').trim()
         if (vAwb && vAwb !== '0' && vAwb !== 'null' && vAwb !== 'undefined' && vAwb !== '0.00' && vAwb !== 'None' && vAwb !== '-' && vAwb !== '—') {
           if (!accountScoped && (!matchedShipment.vendor_awb_number || matchedShipment.vendor_awb_number === matchedShipment.tracking_number)) {
@@ -820,7 +820,7 @@ export const liveTrack = async (req, res) => {
 // Helper to attach Prince Express origin & manifest events
 function attachCompanyOriginEvents(result, matchedShipment) {
   if (!result) return
-  const accountScoped = isVayuVendor(null, result.vendorCode) || isTrustParcelVendor(null, result.vendorCode)
+  const accountScoped = isVayuVendor(null, result.vendorCode) || isAccountTrackmateVendor(null, result.vendorCode)
   if (accountScoped && !matchedShipment) return
 
   const originCity = (matchedShipment?.s_city || matchedShipment?.sender_city || matchedShipment?.origin || result.shipmentInfo?.origin || 'SURAT').toUpperCase()
@@ -1000,12 +1000,12 @@ function attachCompanyOriginEvents(result, matchedShipment) {
     }
 
     // Account-scoped vendor APIs accept only explicitly selected or linked shipments.
-    const allConfigs = isPaceVendor(config, vendorCode) || isVayuVendor(config, vendorCode) || isTrustParcelVendor(config, vendorCode) ? [] : await query(
+    const allConfigs = isPaceVendor(config, vendorCode) || isVayuVendor(config, vendorCode) || isAccountTrackmateVendor(config, vendorCode) ? [] : await query(
       `SELECT * FROM vendor_api_configs WHERE is_active = TRUE ORDER BY created_at DESC`
     )
 
     for (const cfg of allConfigs) {
-      if (isPaceVendor(cfg) || isVayuVendor(cfg) || isTrustParcelVendor(cfg)) continue
+      if (isPaceVendor(cfg) || isVayuVendor(cfg) || isAccountTrackmateVendor(cfg)) continue
       const tracker = resolveTracker(cfg)
 
       // Try tracking with vendorAwbToTrack first, and searchStr as fallback

@@ -38,6 +38,13 @@ const cases = [
     forwarding: { 'Forwarding No. 1': 'TPUK-001', 'Forwarding No. 2': 'TPUK-002' },
     customerCode: 'trust-uk-test',
     bookingTime: '02:00 PM'
+  },
+  {
+    vendor: 'malex',
+    endpoint: 'https://admin.malexexpress.online/api/tracking_api/get_tracking_data',
+    forwarding: { 'Forwarding No. 1': 'MALEX-001', 'Forwarding No. 2': 'MALEX-002' },
+    customerCode: 'malex-test',
+    bookingTime: '01:00 PM'
   }
 ].map((entry, i) => ({ ...entry, id: i + 1, awb: entry.customerCode ? 'SHARED-TRUST-AWB' : `CARRIER-${i + 1}` }))
 
@@ -95,7 +102,7 @@ mock.method(globalThis, 'fetch', async (url, options) => {
   assert.ok(entry)
   if (entry.customerCode) {
     assert.equal(options.method, 'GET')
-    assert.equal(target.searchParams.get('api_company_id'), '15')
+    assert.equal(target.searchParams.get('api_company_id'), entry.vendor === 'malex' ? '6' : '15')
     assert.equal(target.searchParams.get('tracking_no'), entry.awb)
     return Response.json(JSON.stringify([{ success: true, data: {
       tracking_no: entry.awb,

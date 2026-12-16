@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createAdapter } from '../src/courierAdapters/adapterRegistry.js'
-import { trustParcelTrackingUrl } from '../src/courierAdapters/TrustParcelAdapter.js'
+import { accountTrackmateTrackingUrl } from '../src/courierAdapters/AccountTrackmateAdapter.js'
 
 const config = {
   vendor_code: 'trust_parcel',
@@ -60,8 +60,26 @@ test('Trust Parcel rejects missing credentials or unofficial endpoints before se
   await assert.rejects(createAdapter({ ...config, auth_credentials: {} }).authenticate(), /account email and password/)
   await assert.rejects(createAdapter({ ...config, auth_url: 'https://unrelated.example/docket_api/get_token' }).authenticate(), /official HTTPS/)
   assert.equal(fetch.mock.callCount(), 0)
-  assert.throws(() => trustParcelTrackingUrl('TP-123', {}, {}), /customer code/)
-  assert.throws(() => trustParcelTrackingUrl('TP-123', {
-    tracking_api_url: 'http://admin.trustparcelservices.com/api/tracking_api/get_tracking_data'
+  assert.throws(() => accountTrackmateTrackingUrl('TP-123', config, {}), /customer code/)
+  assert.throws(() => accountTrackmateTrackingUrl('TP-123', {
+    ...config, tracking_api_url: 'http://admin.trustparcelservices.com/api/tracking_api/get_tracking_data'
   }, { customer_code: 'TEST' }), /official HTTPS/)
+})
+
+test('Malex uses company 6 and its own endpoints for authentication, booking and tracking', async t => {
+  const malex = { ...config, vendor_code: 'malex' }
+  const adapter = createAdapter(malex)
+  const authMock = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(String(url), 'https://online.malexexpress.online/docket_api/get_token')
+    assert.equal(options.redirect, 'error')
+    assert.equal(JSON.parse(options.body).company_id, 6)
+    return Response.json({ success: true, data: { token: 'malex-test-token', customer_id: '12' } })
+  })
+  assert.deepEqual(await adapter.authenticate(), { token: 'malex-test-token', customerId: 12 })
+  assert.equal(adapter.getShipmentUrl(), 'https://online.malexexpress.online/docket_api/create_docket')
+  assert.throws(() => createAdapter({ ...malex, shipment_api_url: 'https://portal.trustparcelservices.com/docket_api/create_docket' }).getShipmentUrl(), /official HTTPS/)
+  assert.equal(authMock.mock.callCount(), 1)
+
+  const url = accountTrackmateTrackingUrl('MX123', malex, { customer_code: 'MALEX-TEST' })
+  assert.equal(url.href, 'https://admin.malexexpress.online/api/tracking_api/get_tracking_data?api_company_id=6&customer_code=MALEX-TEST&tracking_no=MX123')
 })
